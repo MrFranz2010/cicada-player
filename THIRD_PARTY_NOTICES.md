@@ -16,7 +16,7 @@ recordings are not bundled.
 ## ONNX Runtime — MIT
 https://github.com/microsoft/onnxruntime
 
-Copyright Microsoft Corporation. `com.microsoft.onnxruntime:onnxruntime-android` 1.23.2 runs the
+Copyright Microsoft Corporation. `com.microsoft.onnxruntime:onnxruntime-android` 1.32.0 runs the
 Beat This model on the phone (the desktop bench uses the JVM build of the same version).
 
 ## Spotui — GPL-3.0
@@ -144,6 +144,41 @@ files, so they can be checked or redone. The texts of the LGPL-3.0 and of the GP
 scripts. The ideas behind `catalog/.../Match.kt` also come from Mornye.
 
 Each script runs as source and can be replaced without rebuilding the application.
+
+## uBlock Origin filter lists (uAssets) — GPL-3.0
+https://github.com/uBlockOrigin/uAssets (`filters/filters-2020.txt`, commit `dbc8ad17eea0d9f2815553c099643995f7a0ae83`)
+
+By Raymond Hill and the uAssets contributors. The ad blocker for Spotify Connect devices
+(`base/api-spotify/.../bridge/AdBlock.kt`) refuses the hosts and paths of
+`base/api-spotify/src/main/resources/bridge/page-filter.txt`; the rules marked "uAssets" there are
+taken from the list's open.spotify.com block (`2mdn.net`, `adxcel.com`, `amillionads.com`,
+`adstudio-assets.scdn.co`, the `scdn.co/mp3-ad/` path), reduced to a host or a host and path. No
+filter engine, cosmetic rule or scriptlet is taken for that Spotify host list.
+
+The YouTube Music document-start filter (`base/api-ytmusic/src/main/resources/ytmusic/ytm-adblock.js`)
+adapts the `music.youtube.com` player-response rules from `filters/filters.txt:35-40`, commit
+`e26af4e02e73b46bf6ef51219398ca77232a219d`: the `set` and `json-prune` paths for `playerAds`,
+`adPlacements`, and `adSlots`.
+
+## uBlock Origin scriptlets — GPL-3.0-or-later
+https://github.com/gorhill/uBlock (commit `f8827a4e1e1d8663680582847f5c4808bc6d3a45`)
+
+Copyright (C) 2019-present Raymond Hill. The same YTM document-start filter adapts the
+property traps and JSON/fetch/XHR response-pruning mechanisms from
+`src/js/resources/set-constant.js` and `src/js/resources/json-prune.js`. It is restricted to the
+YouTube Music main frame and its player-response fields, with fetch/XHR rewrites scoped to
+player endpoints. The copyright, source revisions and GPL-3.0-or-later notice are retained in
+the script. The full browser extension is not bundled.
+
+## EasyList / EasyPrivacy — GPL-3.0 or CC BY-SA 3.0
+https://github.com/easylist/easylist (`easyprivacy/easyprivacy_specific.txt`, commit `876bb4a29090827868d93ab8d00960f959e16028`)
+
+By the EasyList authors. The tracker rule marked "EasyPrivacy" in the same list
+(`spotifycdn.com/cdn/js/retargeting-pixels.`) comes from it, used under the GPL-3.0.
+
+## Hush — GPL-3.0
+
+By coldMEW. The ad host `s0.2mdn.net` came from its list; it is now covered by uAssets' `2mdn.net`.
 
 ## Horologist and Wear Compose Material3 — Apache-2.0
 https://github.com/google/horologist

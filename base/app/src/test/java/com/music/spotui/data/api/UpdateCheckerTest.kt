@@ -6,6 +6,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UpdateCheckerTest {
+    @Test fun forgejoApkUsesDirectHostAndRejectsForeignPaths() {
+        val direct = "https://dl.caruno.wtf:8443"
+        val path = "/carunodev/Revera/releases/download/v1.0.8/Revera-1.0.8-ARMv8.apk"
+        assertEquals(direct + path, UpdateChecker.directAsset("https://revera.caruno.wtf$path", "v1.0.8", direct))
+        assertEquals("", UpdateChecker.directAsset("https://example.org$path", "v1.0.8", direct))
+        assertEquals("", UpdateChecker.directAsset("https://revera.caruno.wtf$path", "v1.0.9", direct))
+        assertEquals("", UpdateChecker.directAsset("https://revera.caruno.wtf${path.replace("/Revera/", "/Other/")}", "v1.0.8", direct))
+    }
+    @Test fun numericHotfixIsNewerThanItsBase() {
+        assertFalse(UpdateChecker.isNewer("1.0.4", "1.0.4-2"))
+        assertTrue(UpdateChecker.isNewer("1.0.4-2", "1.0.4"))
+        assertTrue(UpdateChecker.isNewer("1.0.4-10", "1.0.4-2"))
+        assertFalse(UpdateChecker.isNewer("1.0.4-2", "1.0.4-2"))
+        assertTrue(UpdateChecker.isNewer("1.0.5", "1.0.4-10"))
+    }
+
     private val arm64 = listOf("arm64-v8a", "armeabi-v7a", "armeabi")
     @Test fun comparesNumericallyNotAsText() {
         assertTrue(UpdateChecker.isNewer("1.10.0", "1.9.2"))
@@ -31,6 +47,15 @@ class UpdateCheckerTest {
         assertTrue(UpdateChecker.isNewer("2.0.3-beta.1", "2.0.2"))
         assertTrue(UpdateChecker.isNewer("2.1.0-beta.1", "2.0.9"))
         assertTrue(UpdateChecker.isNewer("2.0.2-beta.1", "2.0.1-beta.9"))
+    }
+    @Test fun commitMetadataDoesNotChangeVersionOrdering() {
+        assertFalse(UpdateChecker.isNewer("1.1.0-beta.2", "1.1.0-beta.2+1234567"))
+        assertFalse(UpdateChecker.isNewer("1.1.0-beta.2+abcdef9", "1.1.0-beta.2+1234567"))
+        assertTrue(UpdateChecker.isNewer("1.1.0-beta.3", "1.1.0-beta.2+abcdef9"))
+        assertFalse(UpdateChecker.isNewer("1.1.0-beta.1", "1.1.0-beta.2+abcdef9"))
+        assertTrue(UpdateChecker.isNewer("1.1.0", "1.1.0-beta.2+1234567"))
+        assertFalse(UpdateChecker.isNewer("1.1.0+1234567", "1.1.0+abcdef9"))
+        assertTrue(UpdateChecker.isNewer("1.1.1", "1.1.0+abcdef9"))
     }
     @Test fun notesKeepTheChangelogSectionAsPlainLines() {
         val body = "- **Local Files**: a folder\n  - nested [link](https://x.y)\n\n**Full Changelog**: https://github.com/a/b/compare/v1...v2"
@@ -69,6 +94,7 @@ class UpdateCheckerTest {
     @Test fun onlyAVersionTagIsARelease() {
         assertTrue(UpdateChecker.isVersionTag("v2.4.0"))
         assertTrue(UpdateChecker.isVersionTag("2.5.0-beta.1"))
+        assertTrue(UpdateChecker.isVersionTag("v1.1.0-beta.2+abcdef9"))
         assertFalse(UpdateChecker.isVersionTag("automix2-build205"))
         assertFalse(UpdateChecker.isVersionTag("mixlab-3150-private"))
         assertFalse(UpdateChecker.isVersionTag(""))

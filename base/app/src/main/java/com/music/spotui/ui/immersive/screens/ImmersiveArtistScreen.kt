@@ -115,11 +115,11 @@ private fun releaseYear(album: AlbumsModel): String = album.year
 @Composable
 internal fun releaseDetail(album: AlbumsModel): String {
     val kind = when (album.type.uppercase()) {
-        "SINGLE" -> stringResource(R.string.lbl_type_single)
-        "EP" -> stringResource(R.string.lbl_type_ep)
-        "COMPILATION" -> stringResource(R.string.lbl_type_compilation)
+        "SINGLE" -> stringResource(R.string.album_type_single)
+        "EP" -> stringResource(R.string.album_type_ep)
+        "COMPILATION" -> stringResource(R.string.album_type_compilation)
         "" -> ""
-        else -> stringResource(R.string.lbl_type_album)
+        else -> stringResource(R.string.album_type_album)
     }
     return listOf(releaseYear(album), kind).filter { it.isNotBlank() }.joinToString(" · ")
 }
@@ -137,7 +137,7 @@ fun ImmersiveArtistScreen(navController: NavController, artistName: String, arti
 
     LaunchedEffect(artistName, artistId) { artistViewModel.loadArtistOverview(artistName, artistId) }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Immersive.Page)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(Immersive.PageFill)) {
         // Measured rather than read off the window, and capped against the window's own height so
         // a landscape window still shows the track list under the photo.
         // Large windows and a phone on its side: at most 45 % of the height (60 % filled the first
@@ -183,6 +183,7 @@ private fun ArtistLoading(navController: NavController, artistName: String, artH
 private fun ArtistNameHeader(
     name: String,
     artHeight: Dp,
+    logo: java.io.File? = null,
     extra: (@Composable () -> Unit)? = null,
 ) {
     Box(Modifier.fillMaxWidth()) {
@@ -191,14 +192,18 @@ private fun ArtistNameHeader(
             modifier = Modifier.align(Alignment.BottomCenter),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
-                text = name,
-                style = Immersive.LargeTitle.copy(fontSize = 44.sp, lineHeight = 48.sp, fontWeight = FontWeight.ExtraBold),
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = Immersive.Gutter + 8.dp, end = Immersive.Gutter + 8.dp, top = 14.dp, bottom = 7.dp),
-            )
+            com.music.spotui.ui.components.PageArtworkTitle(logo, name,
+                Modifier.padding(horizontal = Immersive.Gutter + 8.dp, vertical = 7.dp)) {
+                Text(
+                    text = name,
+                    style = Immersive.LargeTitle.copy(fontSize = 44.sp, lineHeight = 48.sp, fontWeight = FontWeight.ExtraBold,
+                        fontFamily = com.music.spotui.data.preferences.HeaderFontPref.family(com.music.spotui.data.preferences.HeaderFontPref.Kind.ARTIST) ?: Immersive.LargeTitle.fontFamily),
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = Immersive.Gutter + 8.dp, end = Immersive.Gutter + 8.dp, top = 14.dp, bottom = 7.dp),
+                )
+            }
             extra?.invoke()
         }
     }
@@ -216,6 +221,13 @@ private fun ArtistOverviewContent(
     val context = LocalContext.current
     val tracks = overview.topTracks
     val displayName = overview.name.ifBlank { artistName }
+    val artworkUri = overview.id.let { if (it.contains(':')) it else "spotify:artist:$it" }
+    val artistLogo = com.music.spotui.ui.components.rememberPageArtwork(
+        app.myspoti.extensions.Artwork.ARTIST_LOGO, artworkUri, displayName)
+    val originalHeader = overview.headerImage.ifBlank { overview.avatarImage }
+    val artistHeader = com.music.spotui.ui.components.rememberPageArtwork(
+        app.myspoti.extensions.Artwork.ARTIST_HEADER, artworkUri, displayName, originalUrl = originalHeader)
+
 
     var menuSong by remember { mutableStateOf<SongsModel?>(null) }
     menuSong?.let { sel ->
@@ -267,7 +279,7 @@ private fun ArtistOverviewContent(
         val songs = tracks.map { it.song }
         artistViewModel.updateQueue(songs)
         val s = songs[index]
-        SongPlayer.playSong(s.url, context)
+        SongPlayer.playSong(s.url, context, contextUri = "spotify:artist:${overview.id}", songs = songs)
         artistViewModel.updateSongState(s.coverUri, s.title, s.singer, true, s.id, index)
     }
 
@@ -290,7 +302,8 @@ private fun ArtistOverviewContent(
         // The photo is drawn behind the list rather than in it, so both agree on its height
         // (artHeight) without being able to ask each other.
         ArtistBackdrop(
-            imageUrl = overview.headerImage.ifBlank { overview.avatarImage },
+            imageUrl = originalHeader,
+            replacement = artistHeader,
             artHeight = artHeight,
             listState = listState,
             modifier = Modifier.matchParentSize(),
@@ -301,7 +314,7 @@ private fun ArtistOverviewContent(
             modifier = Modifier.fillMaxSize().immersiveHazeSource().immersiveChromeScroll(),
         ) {
             item(key = "header") {
-                ArtistNameHeader(name = displayName, artHeight = artHeight) {
+                ArtistNameHeader(name = displayName, artHeight = artHeight, logo = artistLogo) {
                     if (overview.verified) Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Verified, contentDescription = null, tint = Immersive.Accent, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
@@ -309,10 +322,10 @@ private fun ArtistOverviewContent(
                     }
                     overview.monthlyListeners?.let {
                         val compact = android.icu.text.CompactDecimalFormat
-                            .getInstance(java.util.Locale.getDefault(), android.icu.text.CompactDecimalFormat.CompactStyle.SHORT)
+                            .getInstance(java.util.Locale.US, android.icu.text.CompactDecimalFormat.CompactStyle.SHORT)
                             .format(it)
                         Text(
-                            text = stringResource(R.string.lbl_monthly_listeners, compact),
+                            text = stringResource(R.string.monthly_listeners_text, compact),
                             style = Immersive.Subhead,
                             modifier = Modifier.padding(top = 4.dp),
                         )
@@ -381,7 +394,7 @@ private fun ArtistOverviewContent(
                 item(key = "latest-release") {
                     ArtistTopReleaseCard(
                         album = latest,
-                        label = stringResource(R.string.lbl_newest_release),
+                        label = stringResource(R.string.latest_release_title),
                         detail = releaseDetail(latest),
                         onClick = { navController.navigate(albumRoute(latest.name, latest.artists.ifBlank { displayName }, latest.spotifyId)) },
                     )
@@ -390,7 +403,7 @@ private fun ArtistOverviewContent(
 
             // Popular tracks: they page sideways four at a time rather than bury the shelves.
             if (tracks.isNotEmpty()) item(key = "top-songs") {
-                SectionHeader(stringResource(R.string.lbl_artist_top))
+                SectionHeader(stringResource(R.string.artist_popular_tracks))
                 BoxWithConstraints {
                     val columnWidth = minOf(maxWidth * TRACK_COLUMN_FRACTION, TrackColumnMaxWidth)
                     val topSongsState = rememberLazyListState()
@@ -429,13 +442,13 @@ private fun ArtistOverviewContent(
             fun openAlbum(album: AlbumsModel) {
                 navController.navigate(albumRoute(album.name, album.artists.ifBlank { displayName }, album.spotifyId))
             }
-            releaseShelf(R.string.lbl_artist_albums, albums, "albums", ::openAlbum, openReleases)
-            releaseShelf(R.string.lbl_artist_singles, singles, "singles", ::openAlbum, openReleases)
-            releaseShelf(R.string.lbl_artist_top_releases, untyped, "untyped", ::openAlbum, openReleases)
+            releaseShelf(R.string.artist_releases_albums, albums, "albums", ::openAlbum, openReleases)
+            releaseShelf(R.string.artist_releases_singles, singles, "singles", ::openAlbum, openReleases)
+            releaseShelf(R.string.popular_releases_section_title, untyped, "untyped", ::openAlbum, openReleases)
 
             if (overview.appearsOn.isNotEmpty()) item(key = "appears-on") {
                 ImmersiveShelf(
-                    title = stringResource(R.string.lbl_featured_on),
+                    title = stringResource(R.string.appears_on_section_title),
                     onSeeAll = if (overview.appearsOn.size > ARTIST_ROW_MAX_ITEMS) openReleases else null,
                 ) {
                     items(overview.appearsOn.take(ARTIST_ROW_MAX_ITEMS)) { album ->
@@ -450,11 +463,11 @@ private fun ArtistOverviewContent(
             }
 
             if (overview.relatedArtists.isNotEmpty()) item(key = "related") {
-                ImmersiveShelf(title = stringResource(R.string.lbl_similar_artists)) {
+                ImmersiveShelf(title = stringResource(R.string.fans_also_like_section_title)) {
                     items(overview.relatedArtists) { artist ->
                         ImmersiveShelfCard(
                             title = artist.name,
-                            subtitle = stringResource(R.string.lbl_artist),
+                            subtitle = stringResource(R.string.artist_subtitle),
                             imageUrl = artist.coverUri,
                             round = true,
                             onClick = { navController.navigate(artistRoute(artist.name, artist.id)) },
@@ -465,7 +478,7 @@ private fun ArtistOverviewContent(
 
             // About closes the page, after the shelves.
             if (!overview.biography.isNullOrBlank()) item(key = "about") {
-                SectionHeader(stringResource(R.string.lbl_bio))
+                SectionHeader(stringResource(R.string.creator_biography_section_title))
                 Column(Modifier.padding(horizontal = Immersive.Gutter)) {
                     if (overview.avatarImage.isNotBlank()) {
                         ImmersiveCover(
@@ -487,7 +500,7 @@ private fun ArtistOverviewContent(
             actions = {
                 if (onSpotify) ImmersiveBarAction(
                     icon = Icons.Rounded.MoreHoriz,
-                    contentDescription = stringResource(R.string.lbl_more),
+                    contentDescription = stringResource(R.string.content_description_context_menu),
                     onClick = { showArtistMenu = true },
                 )
             },

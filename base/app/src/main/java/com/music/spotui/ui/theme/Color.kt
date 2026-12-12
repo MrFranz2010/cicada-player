@@ -46,9 +46,22 @@ object Cicada {
     )
 }
 
-/** The page: CICADA's near-black, or an extension's look when it sets one. */
+/** The page: CICADA's near-black, black with the AMOLED setting, or an extension's look. */
 val AppBackground: Color get() =
-    com.music.spotui.extensions.ExtensionLook.color(app.myspoti.extensions.UiStyle.BACKGROUND) ?: Cicada.Bg
+    if (app.myspoti.power.EnergySettings.oledBlack) Color.Black
+    else com.music.spotui.extensions.ExtensionLook.color(app.myspoti.extensions.UiStyle.BACKGROUND) ?: Cicada.Bg
+
+/**
+ * What a page paints behind itself: [AppBackground], or nothing while the wallpaper shows
+ * (Settings > Display > Wallpaper) so it comes through.
+ */
+val PageFill: Color get() =
+    if (com.music.spotui.data.preferences.WallpaperPref.active) Color.Transparent else AppBackground
+
+/** The far end of a header's fade into the page: [AppBackground], or see-through while the wallpaper shows. */
+val PageFade: Color get() =
+    if (com.music.spotui.data.preferences.WallpaperPref.active) AppBackground.copy(alpha = 0f) else AppBackground
+
 val GridBackground: Color get() = com.music.spotui.extensions.ExtensionLook.color(app.myspoti.extensions.UiStyle.SURFACE) ?: Cicada.Surf
 /** The accent (the CICADA signal orange, or an extension's look). */
 val AppPalette: Color get() = AppAccent
@@ -56,9 +69,9 @@ val AppAccent: Color get() =
     com.music.spotui.extensions.ExtensionLook.color(app.myspoti.extensions.UiStyle.ACCENT) ?: Cicada.Accent
 
 /** Primary text and icons. */
-val AppText: Color = Cicada.Text
+val AppText: Color get() = com.music.spotui.extensions.ExtensionLook.themeColor("text") ?: Cicada.Text
 /** Secondary text and icons. */
-val AppMuted: Color = Cicada.Muted
+val AppMuted: Color get() = com.music.spotui.extensions.ExtensionLook.themeColor("muted") ?: Cicada.Muted
 /** Destructive actions (delete, leave, block) and failures shown as text. */
 val AppDestructive = Color(0xFFF15E6C)
 /** What a tint is mixed with to make a header. */

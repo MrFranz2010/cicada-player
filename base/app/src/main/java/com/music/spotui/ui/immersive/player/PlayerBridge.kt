@@ -96,6 +96,7 @@ class ImmersivePlayerActions(
     val playPause: () -> Unit = {},
     val next: () -> Unit = {},
     val previous: () -> Unit = {},
+    val swipePrevious: () -> Unit = previous,
     val seekTo: (Long) -> Unit = {},
     val toggleShuffle: () -> Unit = {},
     val cycleRepeat: () -> Unit = {},
@@ -129,7 +130,7 @@ fun rememberImmersivePlayer(navController: NavController): ImmersivePlayerBridge
     val album = vm.currentSongAlbum.value
     val playing = vm.currentSongPlayingState.value
     val songId = vm.currentSongId.value
-    val liked = vm.likeState.value
+    val liked = com.music.spotui.radio.RadioPlayer.likedOr(vm.likeState.value)
     val shuffle = vm.shuffleState.value
     val smart = SmartShuffle.on.value != null && SmartShuffle.on.value == np.contextUri
     val smartScope = rememberCoroutineScope()
@@ -164,7 +165,7 @@ fun rememberImmersivePlayer(navController: NavController): ImmersivePlayerBridge
         artist = outgoing?.song?.artist ?: singer,
         trackId = com.music.spotui.ui.viewmodel.confirmedTrackIdForDisplay(np.uri, songId),
         album = album,
-        coverUrl = cover,
+        coverUrl = app.myspoti.host.android.Covers.large(cover),
         playing = playing,
         buffering = buffering,
         positionMs = remember(outgoing) { outgoing?.let { o -> { o.positionMs() } } ?: { SongPlayer.getCurrentPosition() } },
@@ -204,6 +205,7 @@ fun rememberImmersivePlayer(navController: NavController): ImmersivePlayerBridge
             },
             next = { SongPlayer.swipeNext() },
             previous = { SongPlayer.previous() },
+            swipePrevious = { SongPlayer.swipePrevious() },
             seekTo = { SongPlayer.seekTo(it) },
             // As in the Classic player: off → shuffle → smart shuffle (playlists, Liked Songs) → off.
             toggleShuffle = {
@@ -225,9 +227,10 @@ fun rememberImmersivePlayer(navController: NavController): ImmersivePlayerBridge
             },
             cycleRepeat = { SongPlayer.cycleRepeat() },
             toggleLike = {
-                val on = !vm.likeState.value
+                val on = !com.music.spotui.radio.RadioPlayer.likedOr(vm.likeState.value)
                 vm.updateLikeState(on)
-                if (on) Toast.makeText(context, context.getString(R.string.immersive_player_added_to_liked), Toast.LENGTH_SHORT).show()
+                if (on && !com.music.spotui.di.YtmRuntime.chosen && com.music.spotui.radio.RadioPlayer.current() == null)
+                    Toast.makeText(context, context.getString(R.string.immersive_player_added_to_liked), Toast.LENGTH_SHORT).show()
             },
             openAlbum = {
                 com.music.spotui.ui.screens.openNowPlayingAlbum(vm, vm.currentSongSinger.value, smartScope) { navController.navigate(it) }

@@ -1,4 +1,6 @@
 import java.util.Properties
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 plugins {
     alias(libs.plugins.android.application)
@@ -12,11 +14,11 @@ val keystoreProperties = Properties().apply {
         keystorePropertiesFile.inputStream().use { load(it) }
     }
 }
+val debugKeystoreFile = rootProject.file("keystore/debug.keystore")
+val lineageFile = rootProject.file("keystore/${keystoreProperties.getProperty("lineageFile", "lineage.bin")}")
 
 // -PautomixLab: a test app with its own data, installed alongside every regular/dev build.
 val automixLab = findProperty("automixLab") != null
-// -Pclean: a debug build as its own app ("Orpheon Clean", id suffix .clean), next to every other one.
-val cleanApp = findProperty("clean") != null
 
 
 /** The ABIs a release has an APK for, and how they are named in it (UpdateChecker reads the same names). */
@@ -28,7 +30,8 @@ val ABI_NAMES = mapOf("arm64-v8a" to "ARMv8", "armeabi-v7a" to "ARMv7")
  * so their update check, which installs only its own package, opens the release page for these
  * instead of trying an APK it cannot install over itself.
  */
-val APK_NAME = "Orpheon"
+val APK_NAME = "Revera"
+val projectUrl = "https://revera.caruno.wtf/carunodev/Revera"
 
 android {
     testOptions {
@@ -44,24 +47,26 @@ android {
     // signed with the first key, as "Orpheon Beta"; releases are "app.orpheon",
     // signed with their own key, as "Orpheon". (Provisional ids: the rename from Myspoti.)
     // Local builds (no version given) are on the beta side, like the phone test builds.
-    val version = (findProperty("appVersionName") as String?) ?: "1.0.0"
+    val version = rootProject.extra["reveraVersionName"] as String
     // "-beta" as in UpdateChecker.isBeta, one predicate for the app id, the label and the log stripping.
     val beta = findProperty("appVersionName") == null || version.contains("-beta")
     defaultConfig {
-        applicationId = if (automixLab) "app.cicada.mixlab" else "app.cicada"
+        applicationId = if (automixLab) "app.cicada.mixlab" else "app.cicada.dev"
         manifestPlaceholders["appLabel"] = if (automixLab) "Cicada Mix Lab" else "Cicada"
         // The adb command line (com.music.spotui.cli): betas and debug builds only.
         manifestPlaceholders["cliEnabled"] = beta.toString()
         minSdk = 29
         targetSdk = 36
         // CI release builds pass the tag's version (-PappVersionName / -PappVersionCode).
-        versionCode = (findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 200
+        versionCode = rootProject.extra["reveraVersionCode"] as Int
         versionName = version
-        // GitHub "owner/repo" whose releases the app checks for updates; empty = off
-        // (local builds). CI sets it to the repository it builds.
-        // Not in the dev and Mix Lab builds (below): no release carries their app id.
-        buildConfigField("String", "UPDATE_REPO", "\"${if (automixLab) "" else (findProperty("updateRepo") as String?) ?: System.getenv("MYSPOTI_UPDATE_REPO") ?: ""}\"")
+        buildConfigField("String", "UPDATE_BASE_URL", "\"${if (automixLab) "" else "https://dl.caruno.wtf:8443"}\"")
+        buildConfigField("String", "PROJECT_URL", "\"$projectUrl\"")
         buildConfigField("String", "APK_NAME", "\"$APK_NAME\"")
+        val badgeServerUrl = (findProperty("badgeServerUrl") as String?) ?: System.getenv("MYSPOTI_BADGE_SERVER_URL") ?: "https://gta.caruno.wtf:8788"
+        val badgePublicKey = (findProperty("badgePublicKey") as String?) ?: System.getenv("MYSPOTI_BADGE_PUBLIC_KEY") ?: "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAErM7FKDnQvgklsfDMvNIt9A95Z8ypT5xShhCWLxDHUkTsGbBRczIvwBx0TLNhn8ywTs7y8rNUi060fMN9zIzRlg=="
+        buildConfigField("String", "BADGE_SERVER_URL", "\"$badgeServerUrl\"")
+        buildConfigField("String", "BADGE_PUBLIC_KEY", "\"$badgePublicKey\"")
         // -Pabis=arm64-v8a: one APK for one phone (the test builds). Without it, the ABI splits below.
         (findProperty("abis") as String?)?.let { ndk { abiFilters += it.split(",") } }
         // On-device tests (codecs): ./gradlew connectedDebugAndroidTest
@@ -82,6 +87,17 @@ android {
     if (stableRelease && !hasReleaseKey && gradle.startParameter.taskNames.any { Regex("(assemble|bundle|package|install)Release").containsMatchIn(it) })
         throw GradleException("A stable release needs the release key: set MYSPOTI_KEYSTORE (CI) or add keystore/keystore.properties.")
     signingConfigs {
+        if (debugKeystoreFile.exists()) {
+            getByName("debug") {
+                storeFile = debugKeystoreFile
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
         create("release") {
             if (envStore != null) {
                 storeFile = file(envStore)
@@ -94,16 +110,18 @@ android {
                 keyAlias = keystoreProperties.getProperty("keyAlias")
                 keyPassword = keystoreProperties.getProperty("keyPassword")
             }
+            enableV1Signing = false
+            enableV2Signing = true
+            enableV3Signing = true
         }
     }
 
     buildTypes {
         debug {
-            // Installs next to the release apps (own data, own sign-in).
-            if (!automixLab) applicationIdSuffix = ".dev"
-            manifestPlaceholders["appLabel"] = "Cicada"
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "+${rootProject.extra["reveraGitCommit"]}"
+            manifestPlaceholders["appLabel"] = if (automixLab) "Cicada Mix Lab" else "Cicada"
             manifestPlaceholders["cliEnabled"] = "true"
-            buildConfigField("String", "UPDATE_REPO", "\"\"")
         }
         release {
             // Real key when provided (CI releases); otherwise the debug key, so a local
@@ -112,9 +130,7 @@ android {
             // -PoverDev: the optimised build under the dev app's id, to measure the speed of a
             // beta on the test phone without replacing the signed beta installed there.
             if (findProperty("overDev") != null && !automixLab) {
-                applicationIdSuffix = ".dev"
-                manifestPlaceholders["appLabel"] = "Cicada dev"
-                buildConfigField("String", "UPDATE_REPO", "\"\"")
+                manifestPlaceholders["appLabel"] = "Cicada"
             }
             // The Mix Lab stays drivable from the CLI in its optimised build, as in its debug one.
             if (automixLab) manifestPlaceholders["cliEnabled"] = "true"
@@ -124,8 +140,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Betas are release builds too, but their log reports read Log.v/d/i.
-            if (!beta) proguardFiles("proguard-strip-logs.pro")
         }
     }
     // One build, every APK a release carries (named by collectApks below): one per ABI, and the
@@ -138,22 +152,34 @@ android {
             isUniversalApk = true
         }
     }
-    packaging { jniLibs { excludes += listOf("lib/x86/**", "lib/x86_64/**") } }
+    packaging {
+        jniLibs {
+            if ((findProperty("abis") as String?)?.split(",")?.contains("x86_64") != true) {
+                excludes += "lib/x86_64/**"
+            }
+            excludes += "lib/x86/**"
+        }
+    }
     compileOptions {
+        // NewPipe uses Java 9–11 library APIs absent on Android 10–12L (e.g. toUnmodifiableList).
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
 
 dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation(project(":host-android"))
     // YouTube Music as the account provider (listen sync, library read, metadata on the user's session).
     implementation(project(":api-ytmusic"))
+    // The native engine: the account's audio outside the Web Player page (NativeAudio), behind its setting.
+    implementation(project(":engine-android"))
     // The watch's app asks this one for the account's session and playlists (WearLinkService).
     implementation("com.google.android.gms:play-services-wearable:20.0.1")
     // AutoMix: song analysis and transition planning (pure Kotlin), Beat This on ONNX Runtime.
     implementation(project(":automix"))
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.23.2")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     // Third-party extensions: the sandbox (Rhino), manifests, packages and catalogues.
     implementation(project(":extensions"))
     // Metadata (search, albums, artists, ISRC) from several providers in the user's order, with signed script updates.
@@ -237,36 +263,111 @@ dependencies {
 
 
 }
-/**
- * `./gradlew :app:collectApks` after assembleRelease: the APKs under clear names in
- * build/release-apks/: Orpheon-2.4.0-ARMv8.apk (64-bit phones, almost all of them),
- * Orpheon-2.4.0-ARMv7.apk (32-bit), Orpheon-2.4.0-universal.apk (both) and Orpheon-2.4.0-TV.apk
- * (Android TV: the universal APK, since many TVs run 32-bit apps on a 64-bit chip). Betas are
- * Orpheon-Beta-..., the optimised dev builds Orpheon-dev-...
- */
-tasks.register("collectApks") {
-    mustRunAfter("assembleRelease")
-    val version = (findProperty("appVersionName") as String?) ?: "1.0.0"
-    val beta = findProperty("appVersionName") == null || version.contains("-beta")
-    val app = when { findProperty("overDev") != null -> "$APK_NAME-dev"; beta -> "$APK_NAME-Beta"; else -> APK_NAME }
-    // Copies: the configuration cache cannot keep a reference to the script's own values.
-    val abis = RELEASE_ABIS.toList()
-    val abiNames = ABI_NAMES.toMap()
-    val from = layout.buildDirectory.dir("outputs/apk/release")
-    val into = layout.buildDirectory.dir("release-apks")
-    doLast {
-        val src = from.get().asFile
-        val dst = into.get().asFile.apply { deleteRecursively(); mkdirs() }
-        fun copy(name: String, to: String) {
-            val f = src.resolve(name)
-            if (!f.exists()) throw GradleException("$name missing: run assembleRelease without -Pabis first")
-            f.copyTo(dst.resolve(to), overwrite = true)
+/** Both collectors produce ARMv8, ARMv7, universal and TV APKs with identical version/signing. */
+listOf("debug", "release").forEach { buildType ->
+    val variant = buildType.replaceFirstChar { it.uppercase() }
+    // AGP has no SigningConfig option for APK Signature Scheme v3 proof-of-rotation.
+    // Debug and release APKs receive the same lineage in a final apksigner pass.
+    val signApksWithLineage = tasks.register("sign${variant}ApksWithLineage") {
+        val hasProps = keystorePropertiesFile.exists() && lineageFile.isFile
+        val sdkDirProvider = androidComponents.sdkComponents.sdkDirectory
+        val debugKs = debugKeystoreFile
+        val lineage = lineageFile
+        val storeName = keystoreProperties.getProperty("storeFile", "")
+        val storeFile = if (storeName.isNotBlank()) rootProject.file("keystore/$storeName") else null
+        val keyAlias = keystoreProperties.getProperty("keyAlias", "")
+        val storePass = keystoreProperties.getProperty("storePassword", "")
+        val keyPass = keystoreProperties.getProperty("keyPassword", "")
+        val outputDirectory = layout.buildDirectory.dir("outputs/apk/$buildType")
+        val sha256Signer = rootProject.file("tools/Sha256ApkSigner.java")
+        val signingProperties = keystorePropertiesFile
+        val javaExecutable = File(System.getProperty("java.home"), "bin/java").absolutePath
+        mustRunAfter("assemble$variant")
+        onlyIf { hasProps && storeFile != null }
+        doLast {
+            val signerName = if (System.getProperty("os.name").lowercase().contains("win")) "apksigner.bat" else "apksigner"
+            // The SHA-256 helper uses this version's internal apksig API.
+            val buildTools = sdkDirProvider.get().asFile.resolve("build-tools/37.0.0")
+            val apksigner = buildTools.resolve(signerName)
+            val apksigJar = buildTools.resolve("lib/apksigner.jar")
+            check(apksigner.isFile && apksigJar.isFile) { "Android SDK build-tools 37.0.0 is required for APK signing." }
+            val relStore = storeFile ?: throw GradleException("Release storeFile missing.")
+            outputDirectory.get().asFile.walkTopDown().filter { it.extension == "apk" && !it.name.endsWith(".lineage.apk") }.forEach { apk ->
+                val signedApk = apk.resolveSibling("${apk.nameWithoutExtension}.lineage.apk")
+                val signer = ProcessBuilder(
+                    apksigner.absolutePath,
+                    "-JXmx256m",
+                    "-JXX:ActiveProcessorCount=2",
+                    "sign",
+                    "--ks", debugKs.absolutePath,
+                    "--ks-key-alias", "androiddebugkey",
+                    "--ks-pass", "env:REVERA_DEBUG_KEY_PASSWORD",
+                    "--key-pass", "env:REVERA_DEBUG_KEY_PASSWORD",
+                    "--lineage", lineage.absolutePath,
+                    "--next-signer",
+                    "--ks", relStore.absolutePath,
+                    "--ks-key-alias", keyAlias,
+                    "--ks-pass", "env:REVERA_KEYSTORE_PASSWORD",
+                    "--key-pass", "env:REVERA_KEY_PASSWORD",
+                    "--rotation-min-sdk-version", "33",
+                    "--debuggable-apk-permitted", "true",
+                    "--v1-signing-enabled", "false",
+                    "--v2-signing-enabled", "true",
+                    "--v3-signing-enabled", "true",
+                    "--v4-signing-enabled", "false",
+                    "--out", signedApk.absolutePath,
+                    apk.absolutePath,
+                ).inheritIO()
+                signer.environment()["REVERA_DEBUG_KEY_PASSWORD"] = "android"
+                signer.environment()["REVERA_KEYSTORE_PASSWORD"] = storePass
+                signer.environment()["REVERA_KEY_PASSWORD"] = keyPass
+                check(signer.start().waitFor() == 0) { "Could not apply signing lineage to ${apk.name}." }
+                // Keep the RSA-4096 key and rotation proof, but avoid the SHA-512 content
+                // digest rejected by affected devices. Verify before replacing AGP's APK.
+                val sha256 = ProcessBuilder(
+                    javaExecutable, "-Xmx256m", "-XX:ActiveProcessorCount=2",
+                    "--class-path", apksigJar.absolutePath, sha256Signer.absolutePath,
+                    signedApk.absolutePath, signingProperties.absolutePath, lineage.absolutePath,
+                ).inheritIO()
+                check(sha256.start().waitFor() == 0) { "Could not apply SHA-256 signature to ${apk.name}." }
+                Files.move(signedApk.toPath(), apk.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            }
         }
-        abis.forEach { abi ->
-            copy("app-$abi-release.apk", "$app-$version-${abiNames.getValue(abi)}.apk")
+    }
+
+    tasks.register(if (buildType == "debug") "collectDebugApks" else "collectApks") {
+        if (buildType == "debug") dependsOn("assembleDebug")
+        dependsOn(signApksWithLineage)
+        mustRunAfter("assemble$variant")
+        val version = (rootProject.extra["reveraVersionName"] as String) +
+            if (buildType == "debug") "+${rootProject.extra["reveraGitCommit"]}" else ""
+        val beta = version.contains("-beta")
+        val app = when { findProperty("overDev") != null -> "$APK_NAME-dev"; beta -> "$APK_NAME-Beta"; else -> APK_NAME }
+        // Copies: the configuration cache cannot keep a reference to the script's own values.
+        val abis = RELEASE_ABIS.toList()
+        val abiNames = ABI_NAMES.toMap()
+        val from = layout.buildDirectory.dir("outputs/apk/$buildType")
+        val into = layout.buildDirectory.dir("$buildType-apks")
+        doLast {
+            val src = from.get().asFile
+            val dst = into.get().asFile.apply { deleteRecursively(); mkdirs() }
+            fun copy(name: String, to: String) {
+                val f = src.resolve(name)
+                if (!f.exists()) throw GradleException("$name missing: run assemble$variant without -Pabis first")
+                f.copyTo(dst.resolve(to), overwrite = true)
+            }
+            abis.forEach { abi ->
+                copy("app-$abi-$buildType.apk", "$app-$version-${abiNames.getValue(abi)}.apk")
+            }
+            copy("app-universal-$buildType.apk", "$app-$version-universal.apk")
+            copy("app-universal-$buildType.apk", "$app-$version-TV.apk")
+            dst.listFiles()?.sorted()?.forEach { println("${it.name}  ${it.length() / 1024 / 1024} MB") }
         }
-        copy("app-universal-release.apk", "$app-$version-universal.apk")
-        copy("app-universal-release.apk", "$app-$version-TV.apk")
-        dst.listFiles()?.sorted()?.forEach { println("${it.name}  ${it.length() / 1024 / 1024} MB") }
+    }
+
+
+    tasks.configureEach {
+        if (name == "assemble$variant") finalizedBy(signApksWithLineage)
     }
 }

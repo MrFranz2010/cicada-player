@@ -20,6 +20,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.withPermit
 import org.json.JSONArray
 import org.json.JSONObject
@@ -38,7 +39,11 @@ import java.util.concurrent.ConcurrentHashMap
  *    into one FLAC, or an M4A / MP3);
  * 2. checks what any file must pass, whoever sent it: real, decodable audio whose length
  *    is the song's (Spotify's duration), so a preview or another cut is refused;
- * 3. keeps it encrypted ([OfflineCrypto]), with its cover, in the Downloaded list.
+ * 3. keeps it encrypted ([OfflineCrypto]), with its cover, in the Downloaded list — unless
+ *    "visible files" is on ([OfflineStore.isPublicAudio]): the song is then saved in plain in
+ *    the phone's Download folder (Download/Orpheon), where the file manager and other players see it.
+ * 4. embeds the track's lyrics in the file itself ([LyricsEmbedder]: USLT/SYLT, `©lyr`,
+ *    Vorbis LYRICS — plus a `.lrc` sidecar next to a visible FLAC), for other players.
  *
  * No extension giving download files: downloads say to install one. Nothing that fails the
  * check is kept: the song is marked unavailable instead.
@@ -50,6 +55,8 @@ object OfflineDownloader {
     private const val SHORTER_MAX = 5
     /** And this much longer (trailing silence, a longer intro): more is another version. */
     private const val LONGER_MAX = 15
+    /** How long a download waits for the lyrics before going on without them. */
+    private const val LYRICS_WAIT_MS = 15_000L
 
     data class Request(
         val trackId: String,
@@ -68,7 +75,7 @@ object OfflineDownloader {
 
         companion object {
             fun of(s: SongsModel) = Request(
-                trackId = s.spotifyTrackId, title = s.title, artist = s.singer, album = s.album,
+                trackId = OfflineSongKey.of(s), title = s.title, artist = s.singer, album = s.album,
                 albumId = s.albumId, durationMs = s.durationMs.toLong(), coverUrl = s.coverUri,
             )
             fun fromJson(o: JSONObject) = Request(
@@ -110,6 +117,7 @@ object OfflineDownloader {
                 (0 until a.length()).map { Request.fromJson(a.getJSONObject(it)) }
             }.getOrDefault(emptyList())
             if (saved.isNotEmpty()) enqueueAll(saved)
+            DownloadNotifier.changed()
         }
     }
 
@@ -157,7 +165,7 @@ object OfflineDownloader {
         val q = quality?.let { com.music.spotui.data.preferences.DownloadQuality.saved(it.name) }?.name.orEmpty()
         // Episodes go to PodcastDownloader: their id is no track id, so the download-source lookup
         // would 404 (or worse, match an unrelated recording by title).
-        enqueueAll(songs.filter { it.spotifyTrackId.isNotBlank() && !isEpisodeKey(it.spotifyTrackId) }.map { Request.of(it).copy(quality = q) })
+        enqueueAll(songs.filter { OfflineSongKey.of(it).isNotBlank() && !isEpisodeKey(OfflineSongKey.of(it)) }.map { Request.of(it).copy(quality = q) })
     }
 
     private fun enqueueAll(list: List<Request>) {
@@ -171,6 +179,7 @@ object OfflineDownloader {
         if (added.isEmpty()) return
         scope.launch(Dispatchers.Main) {
             added.forEach { requests[it.trackId] = it; OfflineStore.status[it.trackId] = OfflineStatus.Queued }
+            DownloadNotifier.changed()
         }
         start()
         added.forEach { queue.trySend(it) }
@@ -188,6 +197,7 @@ object OfflineDownloader {
         jobs.forEach { it.cancel() }
         kotlinx.coroutines.withTimeoutOrNull(5_000) { jobs.forEach { it.join() } }
         withContext(Dispatchers.Main) { requests.clear() }
+        DownloadNotifier.changed()
     }
 
     /** Stops a queued or running download (and forgets a failed one). */
@@ -195,7 +205,9 @@ object OfflineDownloader {
         synchronized(pending) { if (pending.remove(trackId) != null) savePending() }
         running.remove(trackId)?.cancel()
         OfflineStore.status.remove(trackId)
+        OfflineStore.qualityFailures.remove(trackId)
         requests.remove(trackId)
+        DownloadNotifier.changed()
     }
 
     /**
@@ -213,13 +225,14 @@ object OfflineDownloader {
         // Snapshot state: the badges and the list are read from the UI, so write them there.
         scope.launch(Dispatchers.Main) {
             ids.forEach { OfflineStore.status.remove(it); requests.remove(it) }
+            DownloadNotifier.changed()
         }
     }
 
     /** Tries a failed song again. */
     fun retry(trackId: String) {
         val r = requests[trackId] ?: return
-        enqueueAll(listOf(r))
+        enqueueAll(listOf(if (OfflineStore.qualityFailures.containsKey(trackId)) r.copy(quality = "") else r))
     }
 
     /** Removes the song: the file if downloaded, else its download. */
@@ -234,6 +247,7 @@ object OfflineDownloader {
         ids.forEach { running.remove(it)?.cancel() }
         running.values.forEach { it.cancel() }
         requests.clear()
+        DownloadNotifier.changed()
         // Deleting a large library can take a while: IO scope, not the caller.
         scope.launch { OfflineCollections.removeAll(); OfflineStore.removeAll() }
     }
@@ -248,8 +262,10 @@ object OfflineDownloader {
 
     /** [by]: the download sources a failure waits for (Extensions.NotAnswering), shown on its row. */
     private suspend fun setStatus(id: String, s: OfflineStatus?, by: List<String> = emptyList()) = withContext(Dispatchers.Main) {
+        if (s != OfflineStatus.Failed) OfflineStore.qualityFailures.remove(id)
         if (by.isEmpty()) OfflineStore.notAnswering.remove(id) else OfflineStore.notAnswering[id] = by.joinToString(", ")
         if (s == null) OfflineStore.status.remove(id) else OfflineStore.status[id] = s
+        if (s !is OfflineStatus.Downloading) DownloadNotifier.changed()
     }
 
     private suspend fun work(r: Request) {
@@ -262,18 +278,25 @@ object OfflineDownloader {
         }
         val job = scope.launch {
             var by = emptyList<String>()
+            var requiredQuality: String? = null
             val outcome: OfflineStatus? = try {
                 setStatus(r.trackId, OfflineStatus.Downloading(-1f))
+                DownloadNotifier.changed()
                 val t = download(r)
                 // Already on the IO scope: the index rewrite stays off the main thread.
                 OfflineStore.add(t)
                 withContext(Dispatchers.Main) { requests.remove(r.trackId) }
+                DownloadNotifier.changed()
                 // Its lyrics kept with it, for playing offline (looked up behind, one song at a time).
                 if (com.music.spotui.data.preferences.LyricsOfflinePref.on) com.music.spotui.data.api.LyricsApi.keepForOffline(
-                    com.music.spotui.data.api.LyricsApi.Track(r.trackId, r.title, r.artist, r.album, r.durationMs, r.coverUrl))
+                    com.music.spotui.data.api.LyricsApi.Track(r.trackId.takeUnless { OfflineSongKey.ytmUri(it) != null }.orEmpty(), r.title, r.artist, r.album, r.durationMs, r.coverUrl, offlineKey = r.trackId))
                 null
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: QualityUnavailable) {
+                requiredQuality = e.quality
+                Log.i(TAG, "${r.title}: ${e.message}")
+                OfflineStatus.Failed
             } catch (e: Unavailable) {
                 Log.i(TAG, "${r.title}: ${e.message}")
                 OfflineStatus.Unavailable
@@ -289,6 +312,7 @@ object OfflineDownloader {
             }
             synchronized(pending) { pending.remove(r.trackId); savePending() }
             if (outcome != null) setStatus(r.trackId, outcome, by)
+            requiredQuality?.let { q -> withContext(Dispatchers.Main) { OfflineStore.qualityFailures[r.trackId] = q } }
         }
         running[r.trackId] = job
         job.join()
@@ -301,7 +325,7 @@ object OfflineDownloader {
         val tmp = OfflineStore.tmpDir
         val audioTmp = File(tmp, "${r.trackId}.part")
         try {
-            val meta = spotifyMeta(r)
+            val meta = trackMeta(r)
             Log.i(TAG, "${meta.title}: isrc=${meta.isrc ?: "-"}")
 
             // ── The files the download-source extensions give, tried in their order; each one
@@ -310,49 +334,93 @@ object OfflineDownloader {
             currentCoroutineContext().ensureActive()
 
             val out: File
+            // Visible files: a readable name ("Artist - Title [trackId].flac") in the Download
+            // folder; private files keep the bare track id as their name, as before.
+            val public = OfflineStore.isPublicAudio
+            val ext = if (file.lossy != null) file.lossy
+                else if (quality == com.music.spotui.data.preferences.DownloadQuality.SMALL) "m4a" else "flac"
+            val name = if (public) publicFileName(meta.title, meta.artist, r.trackId, ext) else "${r.trackId}.$ext"
+            out = File(OfflineStore.songAudioDir, name)
+            if (public) OfflineStore.songAudioDir.mkdirs()
             if (file.lossy != null) {
                 // A small file as the source served it (M4A, MP3): kept as it is.
-                out = File(OfflineStore.audioDir, "${r.trackId}.${file.lossy}")
-                if (!audioTmp.renameTo(out)) throw IOException("could not move the file")
+                if (!moveFile(audioTmp, out)) throw IOException("could not move the file")
             } else if (quality == com.music.spotui.data.preferences.DownloadQuality.SMALL) {
                 // "Smallest": the checked FLAC becomes AAC, encoded on the phone.
-                out = File(OfflineStore.audioDir, "${r.trackId}.m4a")
                 val aacTmp = File(OfflineStore.tmpDir, "${r.trackId}.m4apart")
                 try {
                     // Encoding is long: a few at a time, the other downloads go on meanwhile.
                     encodeSlots.withPermit { runInterruptible(Dispatchers.Default) { AacTranscoder.transcode(audioTmp, aacTmp) } }
-                    if (aacTmp.length() < 10_000 || !aacTmp.renameTo(out)) throw IOException("could not encode the small file")
+                    if (aacTmp.length() < 10_000 || !moveFile(aacTmp, out)) throw IOException("could not encode the small file")
                 } finally {
                     aacTmp.delete()
                 }
             } else {
-                out = File(OfflineStore.audioDir, "${r.trackId}.flac")
-                if (!audioTmp.renameTo(out)) throw IOException("could not move the file")
+                if (!moveFile(audioTmp, out)) throw IOException("could not move the file")
             }
             // The audio is complete on disk from here on: "stop all" must not interrupt this last
             // part, or the file would stay out of the index and be swept as a stray at startup.
             return withContext(NonCancellable) {
-                // Kept encrypted: the file only plays in Myspoti, on this phone.
-                runInterruptible(Dispatchers.IO) { OfflineCrypto.encryptInPlace(Graph.app, out) }
-                val cover = runCatching {
+                // The cover, downloaded now: it is embedded in the file below, and kept
+                // beside it as the <trackId>.jpg Orpheon's own screens read.
+                val coverFile = runCatching {
                     val c = File(OfflineStore.coverDir, "${r.trackId}.jpg")
-                    httpGet(meta.coverUrl, c); c.name
-                }.getOrDefault("")
+                    httpGet(app.myspoti.host.android.Covers.large(meta.coverUrl), c); c
+                }.getOrNull()
+                // Standard metadata, lyrics, and the cover are embedded before encryption
+                // (private) or the MediaStore scan (public), so both see the final file.
+                embedMetadataLyricsAndCoverInFile(r, meta, out, ext, coverFile)
+                if (public) {
+                    // In plain in the Download folder: visible in the file manager, playable by
+                    // other apps. Announced to MediaStore so it shows up right away.
+                    android.media.MediaScannerConnection.scanFile(Graph.app, arrayOf(out.path), arrayOf(mimeForExt(ext)), null)
+                } else {
+                    // Kept encrypted: the file only plays in Myspoti, on this phone.
+                    runInterruptible(Dispatchers.IO) { OfflineCrypto.encryptInPlace(Graph.app, out) }
+                }
                 OfflineTrack(
                     trackId = r.trackId, title = meta.title, artist = meta.artist, album = meta.album,
                     albumId = meta.albumId, durationMs = meta.durationMs, coverUrl = meta.coverUrl,
-                    file = out.name, cover = cover,
+                    file = out.name, cover = coverFile?.name ?: "",
                     source = if (quality == com.music.spotui.data.preferences.DownloadQuality.SMALL && file.lossy == null)
                         "${providerWithoutQuality(file.providerName)} AAC ${AacTranscoder.BITRATE / 1000} kbit/s" else file.provider,
                     verified = file.isrcMatched,
                     bytes = out.length(), addedAt = System.currentTimeMillis(), providerId = file.extensionId,
                     extensionQuality = com.music.spotui.extensions.Extensions.qualityLine(file.extensionId, app.myspoti.extensions.SettingSection.DOWNLOADS),
+                    public = public,
+                    qualityFallback = quality.name.takeIf { file.qualityFallback },
                 )
             }
         } finally {
             audioTmp.delete()
         }
     }
+
+    /**
+     * Embeds the track's standard metadata, lyrics and cover into the just-downloaded [file], for
+     * other players. Metadata always comes from Spotify; lyrics use the same setting as keeping
+     * them beside the download ("Download lyrics with songs"), and the cover is [coverFile].
+     * A timeout, missing lyrics/cover, or an embedding error never fails the download.
+     * The lyrics lookup is shared with [LyricsApi.keepForOffline], which runs
+     * right after and finds it in the cache.
+     */
+    private suspend fun embedMetadataLyricsAndCoverInFile(r: Request, meta: Meta, file: File, ext: String, coverFile: File?) {
+        val cover = coverFile?.takeIf { it.isFile }?.let { runCatching { it.readBytes() }.getOrNull() }
+        var lyrics: com.music.spotui.data.entity.Lyrics? = null
+        if (com.music.spotui.data.preferences.LyricsOfflinePref.on) {
+            val track = com.music.spotui.data.api.LyricsApi.Track(
+                r.trackId.takeUnless { OfflineSongKey.ytmUri(it) != null }.orEmpty(), meta.title, meta.artist, meta.album, meta.durationMs, meta.coverUrl, offlineKey = r.trackId)
+            lyrics = withTimeoutOrNull(LYRICS_WAIT_MS) {
+                runCatching { com.music.spotui.data.api.LyricsApi.fetch(track) }.getOrNull()
+            }?.takeIf { com.music.spotui.data.api.LyricsApi.keepable(it) }
+        }
+        val tags = LyricsEmbedder.TrackMetadata(meta.title, meta.artist, meta.album)
+        runCatching { LyricsEmbedder.embed(file, ext, lyrics, cover, OfflineStore.isPublicAudio, tags) }
+            .onSuccess { if (it) Log.i(TAG, "${meta.title}: metadata, lyrics and cover embedded in the file") }
+            .onFailure { Log.w(TAG, "${meta.title}: metadata/lyrics/cover not embedded: ${it.message}") }
+    }
+
+    private class QualityUnavailable(val quality: String) : IOException("no source delivered the required $quality quality")
 
     private class Fetched(
         val provider: String,
@@ -363,6 +431,7 @@ object OfflineDownloader {
         val lossy: String? = null,
         /** Source name before the measured quality is appended (encoding may change it). */
         val providerName: String = provider,
+        val qualityFallback: Boolean = false,
     )
 
     /** This download's quality: the one chosen when it started, else Settings (CD when Settings says "ask"). */
@@ -386,8 +455,10 @@ object OfflineDownloader {
      * meanwhile are tried. Unavailable when no extension has a file, or none of them could be used.
      */
     private suspend fun resolveAndFetch(r: Request, meta: Meta, out: File, quality: com.music.spotui.data.preferences.DownloadQuality): Fetched {
-        val track = com.music.spotui.extensions.Extensions.trackInfo(r.trackId, meta.title, meta.artist, meta.album, meta.durationMs, meta.coverUrl)
+        val track = com.music.spotui.extensions.Extensions.trackInfo(meta.lookupId ?: r.trackId, meta.title, meta.artist, meta.album, meta.durationMs, meta.coverUrl, uri = meta.lookupUri)
             .copy(isrc = meta.isrc)
+        val required = com.music.spotui.data.preferences.getDownloadQualityMode(Graph.app) == com.music.spotui.data.preferences.DownloadQualityMode.REQUIRE
+        var qualityRejected = false
         val seen = mutableListOf<String>()
         var tried = 0
         // The last error of a file that could not be fetched (not refused or failed a check): the song is then
@@ -403,8 +474,13 @@ object OfflineDownloader {
             val files = downloadOrder(quality, offers.map { it.files })
             Log.i(TAG, "${meta.title}: trying ${files.size} files from ${offers.joinToString { it.name }}")
             files.firstNotNullOfOrNull { (i, file) ->
+                if (required && !DownloadQualityPolicy.matches(quality.name, file.lossless, file.bitDepth, file.sampleRate, allowUnknown = true)) {
+                    qualityRejected = true
+                    return@firstNotNullOfOrNull null
+                }
                 tried++
-                fetchOne(r, meta, out, file, offers[i].extensionId, offers[i].name) { fetchError = it }
+                fetchOne(r, meta, out, file, offers[i].extensionId, offers[i].name, quality, required,
+                    onQualityRejected = { qualityRejected = true }, onFetchError = { fetchError = it })
             }
         }
         if (fetched != null) {
@@ -413,6 +489,7 @@ object OfflineDownloader {
         }
         if (seen.isEmpty()) throw Unavailable("no download source has this song")
         fetchError?.let { throw IOException("none of the $tried files from ${seen.joinToString()} could be fetched: ${it.message}", it) }
+        if (required && qualityRejected) throw QualityUnavailable(quality.name)
         throw Unavailable("none of the $tried files from ${seen.joinToString()} could be used")
     }
 
@@ -422,7 +499,8 @@ object OfflineDownloader {
      */
     private suspend fun fetchOne(
         r: Request, meta: Meta, out: File, file: app.myspoti.extensions.DownloadFile, extensionId: String, extension: String,
-        onFetchError: (Exception) -> Unit,
+        quality: com.music.spotui.data.preferences.DownloadQuality, required: Boolean,
+        onQualityRejected: () -> Unit, onFetchError: (Exception) -> Unit,
     ): Fetched? {
         currentCoroutineContext().ensureActive()
         setStatus(r.trackId, OfflineStatus.Downloading(-1f))
@@ -434,7 +512,19 @@ object OfflineDownloader {
                     DashFlacRemux.download("data:application/dash+xml;base64,${file.manifest}", out, file.headers)
                 }
                 else -> fetchWithProgress(r.trackId, file.url!!, out, file.headers)
-            } && out.length() >= 10_000
+            } && out.length() >= 10_000 && runInterruptible(Dispatchers.IO) {
+                file.transform?.let { spec ->
+                    val staged = File.createTempFile("download-transform-", ".partial", out.parentFile)
+                    try {
+                        out.inputStream().use { input -> staged.outputStream().use { output ->
+                            app.myspoti.extensions.PatternedBlowfish.transform(input, output, spec)
+                        } }
+                        if (Thread.currentThread().isInterrupted) throw java.io.InterruptedIOException("transform cancelled")
+                        java.nio.file.Files.move(staged.toPath(), out.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                    } finally { staged.delete() }
+                }
+                true
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -443,21 +533,33 @@ object OfflineDownloader {
             false
         }
         if (!ok) return null
+        var matchesQuality = false
         val refused = runCatching {
             if (file.lossless) {
                 val actual = checkFlacHeader(out, meta)
                 label = downloadSourceLabel(provider, actual)
+                matchesQuality = DownloadQualityPolicy.matches(quality.name, true, actual.bitDepth, actual.sampleRate)
                 if (file.bitDepth != null && file.bitDepth != actual.bitDepth)
                     Log.i(TAG, "${meta.title}: source labelled ${file.bitDepth}-bit, file is ${actual.bitDepth}-bit")
-            } else checkAudio(out, meta)
+            } else {
+                checkAudio(out, meta)
+                label = "${providerWithoutQuality(provider)} ${file.format.uppercase()}"
+                matchesQuality = DownloadQualityPolicy.matches(quality.name, false, null, null)
+            }
         }.exceptionOrNull()
         if (refused != null) { Log.i(TAG, "${meta.title}: $label: ${refused.message}"); return null }
+        if (required && !matchesQuality) {
+            onQualityRejected()
+            out.delete()
+            Log.i(TAG, "${meta.title}: rejected $label, required ${quality.name}")
+            return null
+        }
         if (!file.lossless) {
             Log.i(TAG, "${meta.title}: saved $label ${file.format}")
-            return Fetched(label, file.isrcMatched, extensionId, lossy = file.format)
+            return Fetched(label, file.isrcMatched, extensionId, lossy = file.format, qualityFallback = !matchesQuality)
         }
         Log.i(TAG, "${meta.title}: saved FLAC from $label")
-        return Fetched(label, file.isrcMatched, extensionId, providerName = provider)
+        return Fetched(label, file.isrcMatched, extensionId, providerName = provider, qualityFallback = !matchesQuality)
     }
 
     /**
@@ -512,7 +614,32 @@ object OfflineDownloader {
     private data class Meta(
         val title: String, val artist: String, val album: String, val albumId: String,
         val durationMs: Long, val coverUrl: String, val isrc: String?,
+        val lookupId: String? = null, val lookupUri: String? = null,
     )
+
+    /** Keep YTM's identity and tags; existing Spotify-based sources can find the same recording. */
+    private suspend fun trackMeta(r: Request): Meta {
+        val uri = OfflineSongKey.ytmUri(r.trackId) ?: return spotifyMeta(r)
+        val original = if (r.title.isBlank() || r.artist.isBlank() || r.durationMs <= 0)
+            com.music.spotui.di.YtmRuntime.account.metadata.track(uri) else null
+        val title = r.title.ifBlank { original?.name.orEmpty() }
+        val artist = r.artist.ifBlank { original?.artists?.joinToString(", ") { it.name }.orEmpty() }
+        if (title.isBlank() || artist.isBlank()) throw Unavailable("no track metadata")
+        val match = try {
+            withTimeoutOrNull(15_000) { com.music.spotui.data.catalog.CatalogRuntime.spotifyTrackFor(uri) }
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { null }
+        val lookupId = match?.first
+        val isrc = if (lookupId == null) null else try {
+            withTimeoutOrNull(5_000) { app.myspoti.host.android.MyspotiRuntime.spotify.catalog.isrc("spotify:track:$lookupId") }
+                ?.let(::normalizeIsrc)
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { null }
+        return Meta(title, artist, r.album.ifBlank { original?.album?.name.orEmpty() }, r.albumId,
+            r.durationMs.takeIf { it > 0 } ?: original?.durationMs ?: 0,
+            r.coverUrl.ifBlank { original?.album?.images?.maxByOrNull { it.width ?: 0 }?.url.orEmpty() }, isrc,
+            lookupId, lookupId?.let { "spotify:track:$it" } ?: uri)
+    }
 
     /** The request, completed by Spotify's track (ISRC, and anything the list lacked). */
     private suspend fun spotifyMeta(r: Request): Meta {
@@ -762,4 +889,47 @@ object OfflineDownloader {
     /** "US-UM7-17-03861" / "usum71703861" → "USUM71703861"; null when not an ISRC. */
     fun normalizeIsrc(raw: String): String? =
         raw.uppercase().filter { it.isLetterOrDigit() }.takeIf { Regex("[A-Z]{2}[A-Z0-9]{3}\\d{7}").matches(it) }
+
+    /**
+     * A readable file name for a visible download: "Artist - Title [trackId].flac". The track id
+     * stays in the name so two recordings of one song never collide; characters a file manager
+     * or MediaStore would choke on are replaced, and the readable part is capped so the whole
+     * name stays well under the 255-byte file-name limit (shrunk by bytes, not characters).
+     */
+    internal fun publicFileName(title: String, artist: String, trackId: String, ext: String): String {
+        val clean = { s: String ->
+            s.replace(Regex("[/\\\\:*?\"<>|\\p{Cntrl}]"), "-").replace(Regex("\\s+"), " ").trim()
+        }
+        var head = listOf(clean(artist), clean(title)).filter { it.isNotEmpty() }.joinToString(" - ")
+            .take(100).trimEnd('-', ' ', '.')
+        while (head.isNotEmpty() && "$head [$trackId].$ext".toByteArray(Charsets.UTF_8).size > 200) {
+            head = head.dropLast(1).trimEnd('-', ' ', '.')
+        }
+        val base = if (head.isEmpty()) trackId else "$head [$trackId]"
+        return "$base.$ext"
+    }
+
+    /** The MIME type MediaStore wants for a scanned download. */
+    internal fun mimeForExt(ext: String): String = when (ext.lowercase()) {
+        "flac" -> "audio/flac"
+        "m4a" -> "audio/mp4"
+        "mp3" -> "audio/mpeg"
+        else -> "audio/*"
+    }
+
+    /**
+     * Moves [from] to [to]: a rename when both are on one filesystem, else a copy (the temp
+     * folder is internal storage, the Download folder is shared storage: a rename across them fails).
+     * A copy that ends short leaves no partial file behind.
+     */
+    private fun moveFile(from: File, to: File): Boolean {
+        if (from.renameTo(to)) return true
+        val ok = runCatching {
+            to.parentFile?.mkdirs()
+            from.inputStream().use { input -> to.outputStream().use { output -> input.copyTo(output) } }
+            from.length() == to.length()
+        }.getOrDefault(false)
+        if (ok) from.delete() else to.delete()
+        return ok
+    }
 }

@@ -11,6 +11,7 @@
  * backdropScale and exportedBackdrop to drawBackdrop. Package renamed again for Myspoti.
  */
 package com.music.spotui.ui.immersive.shell.backdrop.backdrops
+import app.myspoti.host.android.AppLog
 
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
@@ -110,7 +111,7 @@ private class LayerBackdropNode(
         // One recording per source, read in the draw phase so every frame of a transition redraws it.
         val layer = source.layer
         if (layer == null || layer.isReleased) {
-            if (layer != null) app.myspoti.host.android.Logbook.log("glass: backdrop source drawn after release, drawing the page directly")
+            if (layer != null) AppLog.d("glass: backdrop source drawn after release, drawing the page directly")
             return drawContent()
         }
         recordLayer(this@LayerBackdropNode, layer) { backdrop.onDraw(this@draw) }
@@ -124,8 +125,8 @@ private class LayerBackdropNode(
         registeredIn = backdrop
         source.layer = requireGraphicsContext().createGraphicsLayer()
         source.alpha = currentValueOf(LocalBackdropSourceAlpha)
-        backdrop.sources.add(source)
-        backdrop.moves++
+        backdrop.addSource(source)
+        backdrop.signalChange()
         // Reported: after a tab change the glass kept what it showed until the page was scrolled.
         // The glass draws this page's recording inside its own blurred layer, which the renderer
         // does not redraw when only the page (or a row of it) changes: the recording is drawn in
@@ -140,13 +141,13 @@ private class LayerBackdropNode(
             val end = android.os.SystemClock.uptimeMillis() + SETTLE_MS
             while (android.os.SystemClock.uptimeMillis() < end) {
                 androidx.compose.runtime.withFrameNanos { }
-                (registeredIn ?: backdrop).moves++
+                (registeredIn ?: backdrop).signalChange()
             }
             activeUntil = android.os.SystemClock.uptimeMillis() + ACTIVE_MS
             while (true) {
                 kotlinx.coroutines.delay(if (android.os.SystemClock.uptimeMillis() < activeUntil) REFRESH_MS else IDLE_REFRESH_MS)
                 androidx.compose.runtime.withFrameNanos { }
-                (registeredIn ?: backdrop).moves++
+                (registeredIn ?: backdrop).signalChange()
             }
         }
     }
@@ -158,7 +159,7 @@ private class LayerBackdropNode(
             if (registeredIn !== backdrop) {
                 registeredIn?.retire(source)
                 registeredIn = backdrop
-                backdrop.sources.add(source)
+                backdrop.addSource(source)
             }
             backdrop.publish(source)
         }

@@ -81,6 +81,7 @@ fun ImmersiveProfileScreen(navController: NavController, userId: String, userNam
     var failed by remember(userId) { mutableStateOf(false) }
     var following by remember(userId) { mutableStateOf<Boolean?>(null) }
     val me = com.music.spotui.data.api.ProfileCache.id == userId
+    var badgeState by remember(userId) { mutableStateOf(if (me) com.music.spotui.data.api.BadgeClient.myState else null) }
     // Blocking, as on the Classic profile: null until the server has said.
     var blocked by remember(userId) { mutableStateOf<Boolean?>(null) }
     var blockAsk by remember(userId) { mutableStateOf(false) }
@@ -88,6 +89,13 @@ fun ImmersiveProfileScreen(navController: NavController, userId: String, userNam
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var attempt by remember(userId) { mutableStateOf(0) }
+    LaunchedEffect(userId) {
+        badgeState = if (me) {
+            com.music.spotui.data.api.BadgeClient.refreshMe(context, userId) ?: com.music.spotui.data.api.BadgeClient.myState
+        } else {
+            com.music.spotui.data.api.BadgeClient.fetchUser(context, userId)
+        }
+    }
     LaunchedEffect(userId, attempt) {
         failed = false
         runCatching { MyspotiRuntime.api.users.profile(uri) }
@@ -101,7 +109,7 @@ fun ImmersiveProfileScreen(navController: NavController, userId: String, userNam
     val avatarUrl = p?.images?.best(300)?.url
 
     ImmersiveOverscrollHost {
-        Box(Modifier.fillMaxSize().background(Immersive.Page)) {
+        Box(Modifier.fillMaxSize().background(Immersive.PageFill)) {
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(bottom = Immersive.BottomChrome),
@@ -129,6 +137,7 @@ fun ImmersiveProfileScreen(navController: NavController, userId: String, userNam
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = Immersive.Gutter),
                             )
+                            com.music.spotui.ui.components.UserBadgesRow(badgeState, Modifier.padding(top = 8.dp))
                             if (p != null) {
                                 Row(
                                     Modifier.padding(top = 6.dp),
@@ -142,7 +151,7 @@ fun ImmersiveProfileScreen(navController: NavController, userId: String, userNam
                                     }
                                     if (p.followers != null && p.following != null) Text("·", style = Immersive.Subhead)
                                     p.following?.let {
-                                        CountLink(stringResource(R.string.profile_follows_count, it)) {
+                                        CountLink(stringResource(R.string.profile_following_count, it)) {
                                             navController.navigate(followListRoute(userId, followers = false))
                                         }
                                     }
@@ -172,7 +181,7 @@ fun ImmersiveProfileScreen(navController: NavController, userId: String, userNam
                                 Spacer(Modifier.height(18.dp))
                                 ImmersiveButton(
                                     text = stringResource(
-                                        if (f) R.string.lbl_following else R.string.lbl_follow,
+                                        if (f) R.string.curation_button_following_state_text else R.string.curation_button_follow_state_text,
                                     ),
                                     icon = if (f) Icons.Rounded.Check else Icons.Rounded.PersonAdd,
                                     filled = !f,
@@ -264,7 +273,7 @@ fun ImmersiveProfileScreen(navController: NavController, userId: String, userNam
             }) { Text(stringResource(R.string.profile_block), style = Immersive.BodyStrong.copy(color = Color(0xFFF15E6C))) }
         },
         dismissButton = {
-            TextButton(onClick = { blockAsk = false }) { Text(stringResource(R.string.action_cancel_label), style = Immersive.BodyStrong.copy(color = Immersive.Accent)) }
+            TextButton(onClick = { blockAsk = false }) { Text(stringResource(R.string.cancel), style = Immersive.BodyStrong.copy(color = Immersive.Accent)) }
         },
     )
 }

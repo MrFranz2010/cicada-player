@@ -455,7 +455,6 @@ fun ImmersiveFloatingHeader(
     collapse: () -> Float = { 1f },
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
-    val controlSize = rememberBarControlSize()
     Box(modifier.fillMaxWidth().holdsTouches()) {
         ImmersiveTopGlass(collapse, Modifier.matchParentSize(), hazeState)
         Row(
@@ -481,7 +480,7 @@ fun ImmersiveFloatingHeader(
                 modifier = Modifier.weight(1f),
             )
             if (trailing != null) {
-                CompositionLocalProvider(LocalBarControlSize provides controlSize) { trailing() }
+                AnimatedHeaderActions(trailing)
             }
         }
     }
@@ -492,6 +491,12 @@ fun ImmersiveFloatingHeader(
  * the page from being hit. Nothing is consumed: a button in the bar drops its tap when it sees the
  * finger's moves consumed, so consuming here made the bar's buttons miss most taps.
  */
+@Composable
+private fun RowScope.AnimatedHeaderActions(content: @Composable RowScope.() -> Unit) {
+    val controlSize = rememberBarControlSize()
+    CompositionLocalProvider(LocalBarControlSize provides controlSize) { content() }
+}
+
 private fun Modifier.holdsTouches(): Modifier = pointerInput(Unit) {
     awaitPointerEventScope {
         while (true) awaitPointerEvent()

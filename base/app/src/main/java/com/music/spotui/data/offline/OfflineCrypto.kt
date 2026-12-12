@@ -38,7 +38,7 @@ object OfflineCrypto {
     const val HEADER = 4 + IV_BYTES
     private const val KEYSTORE_ALIAS = "myspoti_offline"
     private const val PREFS = "offline_crypto"
-    private const val LOG = app.myspoti.host.android.Logbook.LOG
+    private const val LOG = app.myspoti.host.android.WebPlayerHost.LOG
 
     @Volatile private var key: SecretKey? = null
 
@@ -146,8 +146,12 @@ object OfflineCrypto {
         /** The song's first bytes read ahead ([StreamHead]), served before [other] goes on from their end. */
         private var head: ByteArray? = null
         private var headAt = 0
+        private var transformed: java.io.InputStream? = null
+        private var transformedLeft = C.LENGTH_UNSET.toLong()
+        private var extensionStream: app.myspoti.extensions.AudioStream? = null
 
         override fun open(dataSpec: DataSpec): Long {
+            extensionStream = null
             uri = dataSpec.uri
             // A song an extension gives the audio of (audio-source hook): asked here, on the
             // player's loading thread, then read from where it says with its headers. An address
@@ -162,6 +166,9 @@ object OfflineCrypto {
                     com.music.spotui.extensions.AudioRoute.openStream(
                         ask = { again -> com.music.spotui.extensions.ExtensionAudio.resolve(dataSpec.uri, again) },
                         open = { stream ->
+                            if (!com.music.spotui.data.preferences.LosslessWifiPref.allows(stream))
+                                throw com.music.spotui.extensions.NoAudioException("Lossless streaming is allowed on Wi-Fi only")
+                            extensionStream = stream
                             tried = stream
                             try {
                                 if (stream.manifest != null) openDash(dataSpec, stream) else openUrl(dataSpec, stream)
@@ -213,6 +220,26 @@ object OfflineCrypto {
             active = net
             val spec = dataSpec.buildUpon().setUri(Uri.parse(stream.url))
                 .setHttpRequestHeaders(dataSpec.httpRequestHeaders + stream.headers).build()
+            stream.transform?.let { transform ->
+                val aligned = dataSpec.position / transform.segmentBytes * transform.segmentBytes
+                val skip = dataSpec.position - aligned
+                val available = net.open(spec.buildUpon().setPosition(aligned).setLength(C.LENGTH_UNSET.toLong()).build())
+                val input = object : java.io.InputStream() {
+                    override fun read(): Int {
+                        val b = ByteArray(1)
+                        return if (net.read(b,0,1) < 0) -1 else b[0].toInt() and 255
+                    }
+                    override fun read(b: ByteArray, off: Int, len: Int) = net.read(b,off,len)
+                }
+                val decoded = app.myspoti.extensions.PatternedBlowfish.open(input,transform,aligned)
+                var leftToSkip = skip
+                while (leftToSkip-- > 0) if (decoded.read() < 0) throw java.io.EOFException("transform: seek past end")
+                transformed = decoded
+                val rest = if (available == C.LENGTH_UNSET.toLong()) available else (available-skip).coerceAtLeast(0)
+                transformedLeft = if (dataSpec.length == C.LENGTH_UNSET.toLong()) rest else
+                    if (rest == C.LENGTH_UNSET.toLong()) dataSpec.length else minOf(rest,dataSpec.length)
+                return transformedLeft
+            }
             val ahead = if (dataSpec.position == 0L && dataSpec.length == C.LENGTH_UNSET.toLong())
                 StreamHead.take(dataSpec.uri.lastPathSegment.orEmpty(), stream.url) else null
             if (ahead != null) {
@@ -245,6 +272,18 @@ object OfflineCrypto {
         }
 
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            extensionStream?.let {
+                if (!com.music.spotui.data.preferences.LosslessWifiPref.allows(it))
+                    throw com.music.spotui.extensions.NoAudioException("Lossless streaming is allowed on Wi-Fi only")
+            }
+            transformed?.let { decoded ->
+                if (length == 0) return 0
+                if (transformedLeft == 0L) return C.RESULT_END_OF_INPUT
+                val want = if (transformedLeft == C.LENGTH_UNSET.toLong()) length else minOf(length.toLong(),transformedLeft).toInt()
+                val n = decoded.read(buffer,offset,want)
+                if (n > 0 && transformedLeft != C.LENGTH_UNSET.toLong()) transformedLeft -= n
+                return n
+            }
             head?.let { h ->
                 if (headAt < h.size) {
                     if (length == 0) return 0
@@ -287,6 +326,7 @@ object OfflineCrypto {
 
         override fun close() {
             head = null
+            transformed?.close(); transformed = null
             if (usingOther) { usingOther = false; active.close(); return }
             if (dash != null) { dash = null; if (uri != null) { uri = null; transferEnded() }; return }
             raf?.close(); raf = null; cipher = null

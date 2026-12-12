@@ -31,7 +31,7 @@ import java.net.URLEncoder
  */
 object LyricsApi {
     private const val LRCLIB = "https://lrclib.net/api"
-    private const val UA = "Myspoti (https://github.com/)"
+    private const val UA = "Revera (https://github.com/caruno-git/Revera)"
 
     /** What the resolver needs to know about a track. */
     data class Track(
@@ -41,8 +41,14 @@ object LyricsApi {
         val album: String,
         val durationMs: Long,
         val coverUrl: String = "",
+        val offlineKey: String = trackId,
     ) {
-        val key: String get() = trackId.ifBlank { "${title.lowercase()}|${artist.substringBefore(",").trim().lowercase()}" }
+        val key: String get() = trackId.ifBlank {
+            listOf(title, artist, album).joinToString(prefix = "metadata:", postfix = ":$durationMs") {
+                val value = it.trim().lowercase()
+                "${value.length}:$value"
+            }
+        }
     }
 
     // Cache by track: re-opening the lyrics (card + full screen ask for the same
@@ -176,7 +182,10 @@ object LyricsApi {
         when (val c = cache[track.key]) {
             is Lyrics -> return c
             is Partial -> if (System.currentTimeMillis() - c.at < MISS_RETRY_MS) return c.lyrics
-            is Miss -> if (System.currentTimeMillis() - c.at < MISS_RETRY_MS) return null
+            is Miss -> {
+                kept(track)?.let { return it }
+                if (online() && System.currentTimeMillis() - c.at < MISS_RETRY_MS) return null
+            }
         }
         // One request per track even when the card and the full screen ask together.
         val job = synchronized(inFlight) {
@@ -184,9 +193,11 @@ object LyricsApi {
                 // Read on an earlier run: from storage, not asked for again. A downloaded song's own
                 // (see [keepForOffline]) when there is no connection, or when nothing else had any.
                 (LyricsDisk.read(track.key)?.also { cache[track.key] = it }
-                    ?: (if (online()) null else kept(track))
-                    ?: resolve(track)
-                    ?: kept(track))?.also { romanizeLater(track, it) }
+                    ?: kept(track)
+                    ?: if (com.music.spotui.data.NetworkStatus.awaitOnline()) try {
+                        com.music.spotui.data.NetworkStatus.read { resolve(track) }
+                    } catch (_: com.music.spotui.data.NoInternetConnection) { null } else null)
+                    ?.also { if (online()) romanizeLater(track, it) }
             }.also { created ->
                 inFlight[track.key] = created
                 created.invokeOnCompletion {
@@ -209,12 +220,13 @@ object LyricsApi {
 
     private fun allSetAside(vararg ids: String): String? = ids.map { health.reason(it) }.takeIf { r -> r.all { it != null } }?.first()
 
-    private val WORD_SOURCES = setOf("amll", "lyricsplus", "lrcred", "netease", "kugou")
+    private val WORD_SOURCES = setOf("amll", "betterlyrics", "lyricsplus", "lrcred", "netease", "kugou")
 
     /** The providers that can be tried for [track], in the order the resolver prefers them; the extensions giving lyrics come last (`ext:<id>`). */
     fun sources(track: Track): List<Source> = buildList {
         if (track.trackId.isNotBlank()) add(Source("spotify", "Spotify", words = true))
         if (track.trackId.isNotBlank()) add(Source("amll", "AMLL TTML DB", true, allSetAside("amll")))
+        add(Source("betterlyrics", "BetterLyrics", true, allSetAside("betterlyrics")))
         add(Source("lyricsplus", "LyricsPlus", true, allSetAside(*LYRICS_PLUS.toTypedArray())))
         add(Source("lrcred", "lrc.red", true, allSetAside("lrcred")))
         add(Source("kugou", "Kugou", true, allSetAside("kugou")))
@@ -230,6 +242,7 @@ object LyricsApi {
         val p = lyrics.provider.orEmpty().lowercase()
         return when {
             "amll" in p -> "amll"
+            "betterlyrics" in p -> "betterlyrics"
             "lyricsplus" in p -> "lyricsplus"
             "lrc.red" in p -> "lrcred"
             "kugou" in p -> "kugou"
@@ -247,6 +260,7 @@ object LyricsApi {
      * replaces the song's lyrics in memory and storage; null (nothing changes) when it has none.
      */
     suspend fun fetchFrom(track: Track, sourceId: String): Lyrics? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        if (!com.music.spotui.data.NetworkStatus.awaitOnline()) return@withContext kept(track) ?: cached(track)
         val asked = track.title.trim()
         val title = cleanTitle(track.title)
         val artist = track.artist.substringBefore(",").trim()
@@ -260,6 +274,7 @@ object LyricsApi {
                 sourceId.startsWith("ext:") -> com.music.spotui.extensions.Extensions.lyricsFromExtension(
                     sourceId.removePrefix("ext:"), track.trackId, track.title, track.artist, track.album, durationMs, track.coverUrl)
                 sourceId == "amll" -> byHand { fromAmll(track.trackId) }
+                sourceId == "betterlyrics" -> byHand { fromBetterLyrics(asked, artist, durationMs) }
                 sourceId == "lyricsplus" -> byHand { fromLyricsPlus(asked, title, artist, durationMs) }
                 sourceId == "lrcred" -> byHand { fromLrcRed(asked, title, artist, durationMs) }
                 sourceId == "kugou" -> byHand { fromKugou(title, artist, durationMs) }
@@ -338,7 +353,11 @@ object LyricsApi {
             pending -> Partial(result)
             else -> result
         }
-        if (!pending) result?.let { LyricsDisk.write(track.key, it); keepIfDownloaded(track, it) }
+        result?.let {
+            // A slow extension must not prevent usable complete lines from surviving a restart.
+            LyricsDisk.write(track.key, it)
+            keepIfDownloaded(track, it)
+        }
         Log.d("LyricsApi", "${track.title}: ${result?.let { "${it.lines.size} lines from ${it.provider}, synced=${it.synced}, words=${it.wordSynced}" } ?: "none"}" +
             if (pending) " (the extensions did not answer in time)" else "")
         result
@@ -348,8 +367,8 @@ object LyricsApi {
 
     /**
      * The lyrics of the last [MAX_FILES] tracks, one file each in private storage, so a song heard
-     * before is not looked up again after a restart. Only line- or word-synced lyrics are kept (a
-     * plain text or a Free-cap preview may just be a fallback of the moment), for [MAX_AGE_MS].
+     * before is not looked up again after a restart. Complete plain or synced lyrics are kept
+     * for [MAX_AGE_MS]; a Free account preview is never persisted.
      * The oldest file by last use goes first. Every call copes with there being no app (unit tests).
      */
     private object LyricsDisk {
@@ -380,7 +399,7 @@ object LyricsApi {
         }.onFailure { Log.w("LyricsApi", "unreadable lyrics file: ${it.javaClass.simpleName}") }.getOrNull()
 
         fun write(key: String, lyrics: Lyrics) {
-            if (!lyrics.synced || !lyrics.uncapped || lyrics.isEmpty) return
+            if (!keepable(lyrics)) return
             runCatching {
                 val f = file(key) ?: return
                 val o = encode(lyrics).put("key", key).put("at", System.currentTimeMillis())
@@ -443,7 +462,7 @@ object LyricsApi {
      * Shown as a [Partial]: the song is looked up again a while later, when there may be a connection.
      */
     private fun kept(track: Track): Lyrics? = runCatching {
-        val f = com.music.spotui.data.offline.OfflineStore.lyricsFile(track.trackId)?.takeIf { it.isFile } ?: return null
+        val f = com.music.spotui.data.offline.OfflineStore.lyricsFile(track.offlineKey)?.takeIf { it.isFile } ?: return null
         LyricsDisk.decode(JSONObject(f.readText()))
     }.getOrNull()?.takeUnless { it.isEmpty }?.also {
         cache[track.key] = Partial(it)
@@ -456,7 +475,7 @@ object LyricsApi {
     private fun keep(track: Track, lyrics: Lyrics) {
         if (!keepable(lyrics)) return
         runCatching {
-            val f = com.music.spotui.data.offline.OfflineStore.lyricsFile(track.trackId) ?: return
+            val f = com.music.spotui.data.offline.OfflineStore.lyricsFile(track.offlineKey) ?: return
             f.parentFile?.mkdirs()
             com.music.spotui.data.writeTextSafely(f, LyricsDisk.encode(lyrics).toString(), sync = false)
         }.onFailure { Log.w("LyricsApi", "could not keep lyrics with the download: ${it.javaClass.simpleName}") }
@@ -465,7 +484,7 @@ object LyricsApi {
     /** Lyrics found for a downloaded song replace the ones kept with it (the setting on). */
     private fun keepIfDownloaded(track: Track, lyrics: Lyrics) {
         if (!runCatching { com.music.spotui.data.preferences.LyricsOfflinePref.on &&
-                com.music.spotui.data.offline.OfflineStore.isDownloaded(track.trackId) }.getOrDefault(false)) return
+                com.music.spotui.data.offline.OfflineStore.isDownloaded(track.offlineKey) }.getOrDefault(false)) return
         keep(track, lyrics)
     }
 
@@ -477,7 +496,7 @@ object LyricsApi {
      * way ([fetch], the lyrics extensions included) and kept with the download, for playing offline.
      */
     fun keepForOffline(track: Track) {
-        if (track.trackId.isBlank()) return
+        if (track.offlineKey.isBlank()) return
         scope.launch {
             keeping.lock()
             try {
@@ -506,13 +525,12 @@ object LyricsApi {
      * the same lines, when [to] has none: Spotify never times them apart, LyricsPlus and lrc.red
      * (Apple Music's) do, and they are asked anyway.
      */
-    private suspend fun withBacks(to: Lyrics, vararg asked: kotlinx.coroutines.Deferred<Lyrics?>): Lyrics {
-        if (LyricsExtras.hasBacks(to)) return to
-        for (a in asked) {
-            val from = a.await()?.takeIf { LyricsExtras.hasBacks(it) } ?: continue
-            return LyricsExtras.carry(to, from)
+    internal suspend fun withBacks(to: Lyrics, vararg asked: kotlinx.coroutines.Deferred<Lyrics?>): Lyrics {
+        var enriched = to
+        for (source in asked) {
+            enriched = LyricsExtras.carry(enriched, source.await())
         }
-        return to
+        return enriched
     }
 
     /**
@@ -529,6 +547,7 @@ object LyricsApi {
         val artist = track.artist.substringBefore(",").trim()
         val durationMs = track.durationMs
         val spotify = async { fromSpotify(track) }
+        val better = async { within(WORD_WAIT_MS) { asking("betterlyrics", track) { fromBetterLyrics(asked, artist, durationMs) } } }
         val plus = async { within(WORD_WAIT_MS) { asking("lyricsplus", track) { fromLyricsPlus(asked, title, artist, durationMs) } } }
         val red = async { within(WORD_WAIT_MS) { asking("lrcred", track) { fromLrcRed(asked, title, artist, durationMs) } } }
         val kugou = async { within(WORD_WAIT_MS) { asking("kugou", track) { fromKugou(title, artist, durationMs) } } }
@@ -540,13 +559,13 @@ object LyricsApi {
         if (sp != null) showEarly(track, sp)
         if (sp != null && sp.wordSynced && sp.uncapped) {
             kugou.cancel(); netease.cancel()
-            return@coroutineScope withBacks(sp, amll, plus, red)
+            return@coroutineScope withBacks(sp, amll, better, plus, red)
         }
         // Without Spotify's own (no account, or none for the song) every catalogue still answers.
-        val words = (amll.await()?.takeIf { it.wordSynced } ?: plus.await()?.takeIf { it.wordSynced } ?: red.await()?.takeIf { it.wordSynced }
+        val words = (amll.await()?.takeIf { it.wordSynced } ?: better.await()?.takeIf { it.wordSynced } ?: plus.await()?.takeIf { it.wordSynced } ?: red.await()?.takeIf { it.wordSynced }
             ?: netease.await()?.takeIf { it.wordSynced } ?: kugou.await())?.takeIf { it.wordSynced }
         when {
-            words != null -> alignTo(words, sp)?.copy(colors = sp?.colors)?.let { withBacks(it, amll, plus, red) } ?: sp
+            words != null -> alignTo(words, sp)?.copy(colors = sp?.colors)?.let { withBacks(it, amll, better, plus, red) } ?: sp
             sp != null -> sp
             else -> lineFallbacks(track)
         }
@@ -903,6 +922,25 @@ object LyricsApi {
 
     /** Backing vocals as plain text: "(Woo-hoo)" → "Woo-hoo". */
     private fun backingText(s: String): String? = s.replace(spaces, " ").trim().removeSurrounding("(", ")").trim().ifEmpty { null }
+
+    internal fun parseBetterLyricsJson(
+        body: String,
+        newParser: () -> org.xmlpull.v1.XmlPullParser = { android.util.Xml.newPullParser() },
+    ): Lyrics? {
+        val ttml = runCatching { JSONObject(body).optString("ttml") }.getOrNull()?.takeIf { it.isNotBlank() } ?: return null
+        return parseTtml(ttml, newParser)?.copy(provider = "BetterLyrics")
+    }
+
+    private fun fromBetterLyrics(asked: String, artist: String, durationMs: Long): Lyrics? {
+        val dur = (durationMs / 1000).toInt()
+        val url = buildString {
+            append("https://lyrics-api.boidu.dev/getLyrics?s=").append(enc(asked))
+            if (artist.isNotBlank()) append("&a=").append(enc(artist))
+            if (dur > 0) append("&d=").append(dur)
+        }
+        val body = httpGet(url, timeoutMs = 5000, provider = "betterlyrics") ?: return null
+        return parseBetterLyricsJson(body)
+    }
 
     // ── Word by word: lrc.red (Apple Music TTML, found by ISRC) ──
     private fun fromLrcRed(asked: String, title: String, artist: String, durationMs: Long): Lyrics? {

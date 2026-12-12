@@ -52,7 +52,7 @@ data class Lyrics(
     val translationLanguage: String? = null,
 ) {
     val isEmpty: Boolean get() = lines.isEmpty()
-    val wordSynced: Boolean get() = lines.any { it.words != null }
+    val wordSynced: Boolean get() = lines.any { line -> line.words?.any { it.text.isNotBlank() } == true }
 
     /** Some lines carry a romanization from the source. */
     val hasRomanization: Boolean get() = lines.any { !it.romanization.isNullOrBlank() }
@@ -63,10 +63,10 @@ data class Lyrics(
     /**
      * The source's translations when they are in [targetLang] (language tags compared by their
      * first part), one per line (null: this line has none), else null: then a machine translation
-     * is the way. Null too when the song is already in [targetLang].
+     * is the way. The song may contain several languages.
      */
     fun translationsFor(targetLang: String): List<String?>? {
-        if (!sameLanguage(translationLanguage, targetLang) || sameLanguage(language, targetLang)) return null
+        if (!sameLanguage(translationLanguage, targetLang)) return null
         val out = lines.map { it.translation?.trim()?.ifEmpty { null } }
         return out.takeIf { o -> o.any { it != null } }
     }

@@ -14,7 +14,10 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import android.webkit.WebView
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -33,6 +36,7 @@ import com.music.spotui.di.YtmRuntime
 /** The name of an account provider, as the service writes it (never translated), or "None". */
 @Composable
 fun accountProviderLabel(id: String): String = when (id) {
+    AccountProviders.SPOTIFY -> "Spotify"
     AccountProviders.YTMUSIC -> "YouTube Music"
     AccountProviders.DEEZER -> "Deezer"
     else -> stringResource(R.string.settings_account_provider_none)
@@ -45,7 +49,11 @@ fun accountProviderLabel(id: String): String = when (id) {
  */
 @Composable
 fun YtmSignInDialog(onDismiss: () -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    val webView = remember { mutableStateOf<WebView?>(null) }
+    Dialog(onDismissRequest = {
+        val web = webView.value
+        if (web != null && web.canGoBack()) web.goBack() else onDismiss()
+    }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Column(Modifier.fillMaxSize().background(Color(0xFF121212)).statusBarsPadding().navigationBarsPadding().imePadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onDismiss) {
@@ -59,9 +67,12 @@ fun YtmSignInDialog(onDismiss: () -> Unit) {
                     YtmRuntime.host.signInView(ctx, Ytm.SIGN_IN_URL, finished = Ytm::signInDone, signedIn = Ytm::signedIn) { ok ->
                         YtmRuntime.signInFinished(ok)
                         onDismiss()
-                    }
+                    }.also { webView.value = it }
                 },
-                onRelease = { it.destroy() },
+                onRelease = {
+                    webView.value = null
+                    it.destroy()
+                },
             )
         }
     }

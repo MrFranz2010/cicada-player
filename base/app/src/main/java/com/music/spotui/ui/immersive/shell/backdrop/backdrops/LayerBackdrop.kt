@@ -11,6 +11,7 @@
  * backdropScale and exportedBackdrop to drawBackdrop. Package renamed again for Myspoti.
  */
 package com.music.spotui.ui.immersive.shell.backdrop.backdrops
+import app.myspoti.host.android.AppLog
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -71,8 +72,11 @@ class LayerBackdrop internal constructor(
         var layer: GraphicsLayer? = null
         /** Its opacity on screen now ([LocalBackdropSourceAlpha]); read while drawing, so a fade redraws the glass. */
         var alpha: () -> Float = { 1f }
+        val transitionPaint = com.music.spotui.ui.immersive.shell.backdrop.BackdropPaint()
     }
-    internal val sources = ArrayList<Source>()
+    private val sourceStore = com.music.spotui.ui.immersive.shell.backdrop.BackdropSources<Source>()
+    internal val sources: List<Source> get() = sourceStore.snapshot
+    internal fun addSource(source: Source) { sourceStore.add(source) }
 
     /**
      * Bumped whenever a page records in, leaves or moves. The glass reads it while drawing: a page
@@ -80,27 +84,43 @@ class LayerBackdrop internal constructor(
      * invalidate [layerCoordinates], so without it the glass kept the page's old place until the
      * transition ended, then jumped.
      */
-    internal var moves by androidx.compose.runtime.mutableIntStateOf(0)
+    private val moveVersion = androidx.compose.runtime.mutableIntStateOf(0)
+    internal var moves: Int
+        get() = moveVersion.intValue
+        set(value) { moveVersion.intValue = value }
+
+    internal fun signalChange() = com.music.spotui.ui.immersive.shell.backdrop.signalBackdropChange(moveVersion)
 
     internal fun publish(source: Source) {
         // Only the newest page owns the coordinates; one not laid out yet leaves them as they are (#172).
         if (sources.lastOrNull() === source) source.coordinates?.let { layerCoordinates = it }
-        moves++
+        signalChange()
     }
 
     internal fun retire(source: Source) {
-        sources.remove(source)
+        sourceStore.remove(source)
         // Keep the latest valid coordinates when an outgoing source detaches during a tab transition (#172).
         val remaining = sources.lastOrNull { it.coordinates != null }?.coordinates
         if (remaining != null) layerCoordinates = remaining
-        moves++
+        signalChange()
     }
 
     private var inverseLayerScope: InverseLayerScope? = null
 
     /** Size of the largest recording (0x0 when no page has recorded yet). */
-    internal fun recordedSize(): androidx.compose.ui.unit.IntSize =
-        sources.mapNotNull { it.layer?.size }.maxByOrNull { it.width.toLong() * it.height } ?: androidx.compose.ui.unit.IntSize.Zero
+    internal fun recordedSize(): androidx.compose.ui.unit.IntSize {
+        var largest = androidx.compose.ui.unit.IntSize.Zero
+        var largestArea = -1L
+        for (index in sources.indices) {
+            val size = sources[index].layer?.size ?: continue
+            val area = size.width.toLong() * size.height
+            if (area > largestArea) {
+                largest = size
+                largestArea = area
+            }
+        }
+        return largest
+    }
 
     /** Whether [c] sits inside one of the recorded pages (it would then draw itself into itself). */
     internal fun isInsideSource(c: LayoutCoordinates): Boolean = sources.any { s ->
@@ -118,11 +138,11 @@ class LayerBackdrop internal constructor(
     internal fun DrawScope.drawSources(offsetOf: (LayoutCoordinates) -> Offset) {
         var drew = false
         var holdover: Pair<LayoutCoordinates, GraphicsLayer>? = null
-        for (s in sources.toList()) {
+        for (s in sources) {
             val c = s.coordinates ?: continue
             val layer = s.layer ?: continue
             if (layer.isReleased) {
-                app.myspoti.host.android.Logbook.log("glass: backdrop source sampled after release, skipped")
+                AppLog.d("glass: backdrop source sampled after release, skipped")
                 continue
             }
             if (!c.isAttached || layer.size.width <= 0) continue
@@ -138,7 +158,7 @@ class LayerBackdrop internal constructor(
                 else drawContext.canvas.let { canvas ->
                     // The page's fade, as on screen (the recording itself is always opaque).
                     canvas.saveLayer(androidx.compose.ui.geometry.Rect(Offset.Zero, layer.size.let { androidx.compose.ui.geometry.Size(it.width.toFloat(), it.height.toFloat()) }),
-                        androidx.compose.ui.graphics.Paint().apply { alpha = a })
+                        s.transitionPaint.at(a))
                     drawLayer(layer)
                     canvas.restore()
                 }

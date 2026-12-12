@@ -71,7 +71,7 @@ fun Loader(kind: SkeletonKind = SkeletonKind.List) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(Color(AppBackground.toArgb()))
+            .background(com.music.spotui.ui.theme.PageFill)
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         if (shown.value == 0f) return@Column
@@ -179,7 +179,7 @@ fun MiniPlayer() {
     val songCoverUri = vm.currentSongCoverUri.value
     val songPlayingState = vm.currentSongPlayingState.value
     val songId = vm.currentSongId.value
-    val liked = vm.likeState.value
+    val liked = com.music.spotui.radio.RadioPlayer.likedOr(vm.likeState.value)
     val np by SongPlayer.nowPlaying
     val context = LocalContext.current
     // A29: where the sound goes when it is not this phone's speaker. rememberAudioRoute
@@ -188,8 +188,9 @@ fun MiniPlayer() {
     val route = rememberAudioRoute()
     val routeLabel = when (route.kind) {
         AudioRoute.Kind.SPEAKER -> null
-        AudioRoute.Kind.BLUETOOTH -> route.name.ifBlank { stringResource(R.string.lbl_bluetooth) }
+        AudioRoute.Kind.BLUETOOTH -> route.name.ifBlank { stringResource(R.string.label_bluetooth) }
         AudioRoute.Kind.WIRED -> stringResource(R.string.headphones)
+        AudioRoute.Kind.USB_DAC -> route.name.ifBlank { stringResource(R.string.nerd_output_usb) }
     }
 
     // Card tint from the cover — extracted once per cover, not on every recomposition.
@@ -260,7 +261,7 @@ fun MiniPlayer() {
         androidx.compose.runtime.snapshotFlow { pager.settledPage }.collect { page ->
             when (page) {
                 2 -> SongPlayer.swipeNext()
-                0 -> SongPlayer.previous()
+                0 -> SongPlayer.swipePrevious()
             }
         }
     }
@@ -322,15 +323,14 @@ fun MiniPlayer() {
                         .graphicsLayer { alpha = if (page == 1) blend?.wordsAlpha() ?: 1f else 1f }) {
                         if (remote == null) {
                             Text(
-                                text = if (adPlaying) stringResource(R.string.ad_now) else (m.title), color = com.music.spotui.ui.theme.Cicada.Text, fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                text = if (adPlaying) stringResource(R.string.ad_playing) else (m.title), color = Color.White, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                 // Once per song then rests: the mini player is always on screen.
                                 modifier = Modifier.titleMarquee(iterations = 1),
                             )
                             if (!adPlaying) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                                 // The artist yields the width: the output's name stays whole.
                                 Text(
-                                    text = m.singer.uppercase(), color = com.music.spotui.ui.theme.Cicada.Muted, fontSize = 9.sp, lineHeight = 12.sp,
-                                    fontFamily = com.music.spotui.ui.theme.AppMono, letterSpacing = 0.8.sp,
+                                    text = m.singer, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, lineHeight = 15.sp,
                                     maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false).titleMarquee(iterations = 1),
                                 )
@@ -391,13 +391,13 @@ fun MiniPlayer() {
                     .wrapContentSize()
                     .size(22.dp)
                     ,
-                contentDescription = stringResource(R.string.lbl_devices),
+                contentDescription = stringResource(R.string.mr_user_route_category_name),
             )
-            if (SongPlayer.canLike) com.music.spotui.ui.screens.AddButton(song = { com.music.spotui.ui.screens.nowPlayingSong(vm) }, liked = liked, size = 24.dp, touch = MINI_TOUCH) { vm.updateLikeState(true) }
+            if (SongPlayer.canLike) com.music.spotui.ui.screens.AddButton(song = { com.music.spotui.ui.screens.nowPlayingSong(vm) }, liked = liked, size = 24.dp, touch = MINI_TOUCH) { vm.updateLikeState(!(com.music.spotui.radio.RadioPlayer.current() != null && liked)) }
             Spacer(modifier = Modifier.width(1.dp))
             com.music.spotui.ui.components.PlayPauseIcon(
                 playing = songPlayingState,
-                contentDescription = if (songPlayingState) stringResource(R.string.lbl_pause) else stringResource(R.string.lbl_play),
+                contentDescription = if (songPlayingState) stringResource(R.string.content_description_pause_button) else stringResource(R.string.content_description_play_button),
                 tint = Color.White,
                 modifier = Modifier.size(MINI_TOUCH).pressable(0.96f) {
                         if (songPlayingState) {

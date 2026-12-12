@@ -36,7 +36,7 @@ object HookBudgets {
         Hook.DOWNLOAD_SOURCE -> DOWNLOAD
         Hook.PAGE -> PAGE
         Hook.STATUS -> STATUS
-        Hook.TRACK_INFO, Hook.HOME, Hook.SEARCH, Hook.MENU, Hook.PLAYER, Hook.MESSAGE, Hook.TAP -> BLOCKS
+        Hook.ARTWORK, Hook.TRACK_INFO, Hook.HOME, Hook.SEARCH, Hook.MENU, Hook.PLAYER, Hook.MESSAGE, Hook.TAP -> BLOCKS
     }
 
     /** The budget of [event] (`ExtensionRuntime.EVENT_*`); an unknown one gets [TRACK]. */

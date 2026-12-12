@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SortByAlpha
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -59,7 +60,7 @@ import com.music.spotui.ui.components.SavedInSheet
 import com.music.spotui.ui.components.ShareTarget
 import com.music.spotui.ui.immersive.sheets.ImmersiveSleepTimerSheet as SleepTimerSheet
 import com.music.spotui.ui.components.SpeedSheet
-import com.music.spotui.ui.components.ShareItem
+import com.music.spotui.ui.components.SpotifyCode
 import com.music.spotui.ui.immersive.Immersive
 import com.music.spotui.ui.navigation.albumRoute
 import kotlinx.coroutines.launch
@@ -83,6 +84,10 @@ fun ImmersiveSongOptionsSheet(
     /** The player's lyrics panel is open: the translation row works on the lyrics it shows. */
     lyricsOpen: Boolean = false,
 ) {
+    if (song.url.removePrefix("catalog:").startsWith("ytmusic:track:")) {
+        com.music.spotui.ui.components.YtmSongMenu(song, navController, onDismiss, nowPlaying, onOpenQueue, currentPlaylistId)
+        return
+    }
     val playerViewModel: com.music.spotui.ui.viewmodel.PlayerViewModel =
         androidx.lifecycle.viewmodel.compose.viewModel()
     val liked = com.music.spotui.di.rememberTrackSaved(song.spotifyTrackId)
@@ -96,6 +101,8 @@ fun ImmersiveSongOptionsSheet(
     var showNerd by remember { mutableStateOf(false) }
     var showQuality by remember { mutableStateOf(false) }
     var showDevices by remember { mutableStateOf(false) }
+    var showAbLoop by remember { mutableStateOf(false) }
+    if (showAbLoop) { com.music.spotui.ui.components.AbLoopSheet(onDismiss = { showAbLoop = false; onDismiss() }); return }
     if (showQuality) { com.music.spotui.ui.components.QualitySheet(onDismiss = { showQuality = false; onDismiss() }); return }
     if (showDevices) { com.music.spotui.ui.components.DevicesSheet(onDismiss = { showDevices = false; onDismiss() }); return }
     if (showNerd) { com.music.spotui.ui.components.StatsForNerdsSheet(onDismiss = { showNerd = false; onDismiss() }); return }
@@ -105,7 +112,7 @@ fun ImmersiveSongOptionsSheet(
         ImmersiveMeaningSheet(song.spotifyTrackId, song.title, song.singer, null, coverUrl = song.coverUri) { showMeaning = false; onDismiss() }
         return
     }
-    if (showSpeed) { SpeedSheet(onDismiss = { showSpeed = false; onDismiss() }); return }
+    if (showSpeed) { SpeedSheet(episode = song.url.startsWith("episode:"), onDismiss = { showSpeed = false; onDismiss() }); return }
     if (showSavedIn) { SavedInSheet(song = song, context = context, onDismiss = { showSavedIn = false; onDismiss() }); return }
     if (showAddTo) {
         AddToPlaylistSheet(song = song, context = context, onDismiss = { showAddTo = false; onDismiss() }, excludePlaylistId = currentPlaylistId)
@@ -127,15 +134,15 @@ fun ImmersiveSongOptionsSheet(
 
         ImmersiveSheetRow(
             icon = if (liked) null else Icons.Rounded.AddCircleOutline,
-            label = stringResource(if (liked) R.string.lbl_liked_songs else R.string.lbl_like_add),
+            label = stringResource(if (liked) R.string.collection_liked_songs_title else R.string.aligned_curation_context_menu_item_add_to_liked_songs),
             enabled = hasId,
             leading = if (liked) ({ LikedTick() }) else null,
         ) {
             SongPlayer.setTrackSaved(song.spotifyTrackId, !liked)
-            toast(context.getString(if (liked) R.string.lbl_unliked else R.string.lbl_liked))
+            toast(context.getString(if (liked) R.string.snackbar_removed_from_liked_songs else R.string.snackbar_added_to_liked_songs))
             onDismiss()
         }
-        ImmersiveSheetRow(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.lbl_add_to_playlist), enabled = hasId) { showSavedIn = true }
+        ImmersiveSheetRow(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.context_menu_add_to_playlist), enabled = hasId) { showSavedIn = true }
         ImmersiveSheetRow(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.context_menu_add_to_another_playlist), enabled = hasId) { showAddTo = true }
         if (onRemoveFromPlaylist != null) {
             ImmersiveSheetRow(Icons.Rounded.DeleteOutline, stringResource(R.string.context_menu_remove_from_playlist), enabled = hasId) {
@@ -144,16 +151,16 @@ fun ImmersiveSongOptionsSheet(
             }
         }
         if (!nowPlaying) {
-            ImmersiveSheetRow(Icons.AutoMirrored.Rounded.PlaylistPlay, stringResource(R.string.lbl_play_next), enabled = SongQueue.canQueue(song)) {
+            ImmersiveSheetRow(Icons.AutoMirrored.Rounded.PlaylistPlay, stringResource(R.string.context_menu_play_next), enabled = SongQueue.canQueue(song)) {
                 SongQueue.add(context, song, next = true)
                 onDismiss()
             }
-            ImmersiveSheetRow(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.lbl_queue_add), enabled = SongQueue.canQueue(song)) {
+            ImmersiveSheetRow(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.context_menu_add_to_queue), enabled = SongQueue.canQueue(song)) {
                 SongQueue.add(context, song)
                 onDismiss()
             }
         } else if (onOpenQueue != null) {
-            ImmersiveSheetRow(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.lbl_open_queue), enabled = !isRadio) {
+            ImmersiveSheetRow(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.context_menu_go_to_queue), enabled = !isRadio) {
                 onDismiss()
                 onOpenQueue()
             }
@@ -161,14 +168,14 @@ fun ImmersiveSongOptionsSheet(
         val offline = com.music.spotui.data.offline.OfflineStore.statusOf(downloadKey)
         when {
             offline == com.music.spotui.data.offline.OfflineStatus.Done -> ImmersiveSheetRow(
-                null, stringResource(R.string.lbl_download_remove),
+                null, stringResource(R.string.context_menu_undownload),
                 leading = { DownloadBadge(offline, size = 22.dp) },
             ) {
                 val gone = if (episodeKey != null) {
                     com.music.spotui.data.offline.PodcastDownloader.remove(downloadKey)
                     true
                 } else com.music.spotui.data.offline.OfflineCollections.removeSong(downloadKey)
-                toast(if (gone) context.getString(R.string.lbl_download_removed) else com.music.spotui.data.offline.OfflineCollections.keptMessage(context, downloadKey))
+                toast(if (gone) context.getString(R.string.toast_undownload) else com.music.spotui.data.offline.OfflineCollections.keptMessage(context, downloadKey))
                 onDismiss()
             }
             offline == com.music.spotui.data.offline.OfflineStatus.Queued ||
@@ -181,7 +188,7 @@ fun ImmersiveSongOptionsSheet(
                 onDismiss()
             }
             else -> ImmersiveSheetRow(
-                Icons.Rounded.ArrowCircleDown, stringResource(R.string.lbl_download),
+                Icons.Rounded.ArrowCircleDown, stringResource(R.string.context_menu_download),
                 enabled = downloadKey.isNotBlank(),
                 leading = if (offline != null) ({ DownloadBadge(offline, size = 22.dp) }) else null,
             ) {
@@ -190,22 +197,22 @@ fun ImmersiveSongOptionsSheet(
                 } else com.music.spotui.ui.components.DownloadAsk.start(context) { q ->
                     com.music.spotui.data.offline.OfflineCollections.downloadSong(song, q)
                     Haptics.confirm()
-                    toast(context.getString(R.string.lbl_downloading))
+                    toast(context.getString(R.string.download_notification_downloading))
                 }
                 onDismiss()
             }
         }
-        ImmersiveSheetRow(Icons.Rounded.Radio, stringResource(R.string.lbl_song_radio), enabled = hasId) {
+        ImmersiveSheetRow(Icons.Rounded.Radio, stringResource(R.string.context_menu_go_to_song_radio), enabled = hasId) {
             onDismiss()
             playerViewModel.goToSongRadio(song.spotifyTrackId, song.title,
                 navigate = { route -> navController.navigate(route) },
                 onFailed = { toast(context.getString(R.string.song_radio_failed)) })
         }
-        ImmersiveSheetRow(Icons.Rounded.Album, stringResource(R.string.lbl_open_album), enabled = !isRadio && (song.album.isNotBlank() || song.albumId.isNotBlank())) {
+        ImmersiveSheetRow(Icons.Rounded.Album, stringResource(R.string.context_menu_browse_album), enabled = !isRadio && (song.album.isNotBlank() || song.albumId.isNotBlank())) {
             onDismiss()
             navController.navigate(albumRoute(song.album, song.singer, song.albumId))
         }
-        ImmersiveSheetRow(Icons.Rounded.Person, stringResource(R.string.lbl_open_artist), enabled = !isRadio && song.singer.isNotBlank()) {
+        ImmersiveSheetRow(Icons.Rounded.Person, stringResource(R.string.context_menu_browse_artist), enabled = !isRadio && song.singer.isNotBlank()) {
             onDismiss()
             playerViewModel.goToArtist(song.spotifyTrackId, song.singer) { route -> navController.navigate(route) }
         }
@@ -221,8 +228,6 @@ fun ImmersiveSongOptionsSheet(
             val lyrics = lyricsState as? com.music.spotui.ui.viewmodel.LyricsViewModel.State.Loaded
             val target = com.music.spotui.data.preferences.getLyricTranslateLang(context)
                 .ifBlank { java.util.Locale.getDefault().language.ifBlank { "en" } }
-            val sameLanguage = lyrics?.sourceLanguage?.substringBefore('-')
-                ?.equals(target.substringBefore('-'), ignoreCase = true) == true
             // Picks lines of the lyrics shown to send as text (a long press on a line does the same).
             if (lyrics != null) {
                 ImmersiveSheetRow(Icons.Rounded.Share, stringResource(R.string.lyrics_share)) {
@@ -230,10 +235,10 @@ fun ImmersiveSongOptionsSheet(
                     onDismiss()
                 }
             }
-            if (lyrics != null && !sameLanguage) {
+            if (lyrics != null) {
                 ImmersiveSheetRow(
                     Icons.Rounded.Translate,
-                    stringResource(if (lyrics.showTranslation) R.string.lbl_lyrics_translate_off else R.string.lbl_lyrics_translate),
+                    stringResource(if (lyrics.showTranslation) R.string.lyrics_fullscreen_translate_button_enabled_readout_value else R.string.lyrics_fullscreen_context_menu_main_page_translate_lyrics_action),
                 ) {
                     lyricsVm.toggleTranslation(target)
                     onDismiss()
@@ -308,7 +313,7 @@ fun ImmersiveSongOptionsSheet(
                 onDismiss()
             }
         }
-        if (nowPlaying && song.url.startsWith("episode:")) {
+        if (nowPlaying && (song.url.startsWith("episode:") || (com.music.spotui.di.LocalPlayer.active.value && !com.music.spotui.cast.CastPlayback.active && !isRadio))) {
             ImmersiveSheetRow(Icons.Rounded.Speed, stringResource(R.string.playback_speed)) { showSpeed = true }
         }
         // The app's own playback (extensions, downloads, files): its equalizer, speed and silences.
@@ -318,17 +323,27 @@ fun ImmersiveSongOptionsSheet(
                 navController.navigate(com.music.spotui.ui.navigation.Routes.Equalizer.route)
             }
         }
-        ImmersiveSheetRow(Icons.Rounded.Share, stringResource(R.string.lbl_share), enabled = hasId || isRadio) {
+        ImmersiveSheetRow(Icons.Rounded.Share, stringResource(R.string.context_menu_share), enabled = hasId || isRadio) {
+            // A station has no Spotify uri: shared as plain text, never through a Spotify Code.
             if (isRadio) com.music.spotui.radio.RadioPlayer.share(context)
-            else ShareItem.show(ShareTarget("spotify:track:${song.spotifyTrackId}", song.title, song.singer, song.coverUri))
+            else SpotifyCode.show(ShareTarget("spotify:track:${song.spotifyTrackId}", song.title, song.singer, song.coverUri))
             onDismiss()
+        }
+        if (hasId && !isRadio) ImmersiveSheetRow(Icons.Rounded.ContentCopy, stringResource(R.string.copy_link)) {
+            SpotifyCode.copyLink(context, "spotify:track:${song.spotifyTrackId}"); onDismiss()
         }
         if (nowPlaying) {
             ImmersiveSheetRow(
                 Icons.Rounded.Bedtime,
-                stringResource(R.string.lbl_sleep_timer),
+                stringResource(R.string.context_menu_sleep_timer),
                 tint = if (SongPlayer.sleepEndsAt.value != null) LocalImmersiveSheetTint.current.accent else null,
             ) { showSleep = true }
+            val ab = SongPlayer.abLoop.value
+            ImmersiveSheetRow(
+                Icons.Rounded.Repeat,
+                stringResource(R.string.ab_loop_title),
+                tint = if (ab.aMs != null || ab.bMs != null) LocalImmersiveSheetTint.current.accent else null,
+            ) { showAbLoop = true }
             // The player's source line and capsule are turned off: their sheets are here instead.
             if (!com.music.spotui.data.preferences.PlayerSourceLinePref.shown) {
                 ImmersiveSheetRow(Icons.Rounded.GraphicEq, stringResource(R.string.quality_sheet_title)) { showQuality = true }

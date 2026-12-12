@@ -11,6 +11,7 @@
  * the autoplay heading are left out for now.
  */
 package com.music.spotui.ui.immersive.lyrics
+import app.myspoti.host.android.AppLog
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -40,6 +41,8 @@ import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -71,8 +74,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import android.os.SystemClock
-import app.myspoti.host.android.Logbook
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -149,14 +152,14 @@ fun ImmersiveQueuePanel(modifier: Modifier = Modifier, contentPadding: PaddingVa
     fun endPending(p: QueueDragMath.Pending<QRow>, why: String) {
         if (pending !== p) return
         pending = null; settling = false
-        Logbook.log("queue order: dropped ($why)")
+        AppLog.d("queue order: dropped ($why)")
     }
     LaunchedEffect(queue, pending) {
         val p = pending ?: return@LaunchedEffect
         val now = SystemClock.elapsedRealtime()
         when (val v = p.report(queue.queued.map { it.uri }, queue.nextUp.map { it.uri }, queue.current?.url, now)) {
             QueueDragMath.Verdict.Keep -> {}
-            QueueDragMath.Verdict.Matched -> { settling = true; Logbook.log("queue order: matched by the engine's report") }
+            QueueDragMath.Verdict.Matched -> { settling = true; AppLog.d("queue order: matched by the engine's report") }
             is QueueDragMath.Verdict.Drop -> endPending(p, v.why)
         }
     }
@@ -164,7 +167,7 @@ fun ImmersiveQueuePanel(modifier: Modifier = Modifier, contentPadding: PaddingVa
     LaunchedEffect(pending) {
         val p = pending ?: return@LaunchedEffect
         delay(SLOW_REPORT_MS)
-        if (pending === p && !settling) Logbook.log("queue order: no report yet after ${SLOW_REPORT_MS}ms, kept")
+        if (pending === p && !settling) AppLog.d("queue order: no report yet after ${SLOW_REPORT_MS}ms, kept")
         while (pending === p) {
             delay(250)
             p.expired(SystemClock.elapsedRealtime())?.let { endPending(p, it) }
@@ -313,10 +316,37 @@ fun ImmersiveQueuePanel(modifier: Modifier = Modifier, contentPadding: PaddingVa
             row.item.uri, queue.current?.url, SystemClock.elapsedRealtime(), pending?.detach(),
         )
         settling = false
-        Logbook.log("queue order: set (${row.item.uri}: $move)")
+        AppLog.d("queue order: set (${row.item.uri}: $move)")
         // The engine shows the dropped order at once and holds Spotify's reports until the move is done.
         SongPlayer.showQueueOrder(queuedNew.map { it.item }, nextNew.map { it.item })
         call()
+    }
+
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val saveableTrackIds = remember(queue.current, queue.queued, queue.nextUp) {
+        (listOfNotNull(queue.current?.let { com.music.spotui.ui.components.queueSaveKey(it) }) + queue.queued.map { com.music.spotui.ui.components.queueSaveKey(it.song) } + queue.nextUp.map { com.music.spotui.ui.components.queueSaveKey(it.song) })
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
+    var saveDialogOpen by remember { mutableStateOf(false) }
+    var activeMood by remember { mutableStateOf<com.music.spotui.ui.components.QueueMood?>(null) }
+    var recProvider by remember { mutableStateOf(com.music.spotui.ui.components.RecProviderPrefs.queue(context)) }
+    var moodBusy by remember { mutableStateOf(false) }
+    val discoveryScope = androidx.compose.runtime.rememberCoroutineScope()
+
+    if (saveDialogOpen) {
+        val defaultName = contextName.ifBlank { stringResource(R.string.action_queue_label) }
+        com.music.spotui.ui.components.SaveQueueDialog(
+            initialName = defaultName,
+            currentId = queue.current?.let { com.music.spotui.ui.components.queueSaveKey(it) },
+            queuedIds = queue.queued.map { com.music.spotui.ui.components.queueSaveKey(it.song) },
+            nextUpIds = queue.nextUp.map { com.music.spotui.ui.components.queueSaveKey(it.song) },
+            onDismiss = { saveDialogOpen = false },
+        ) { name, ids ->
+            saveDialogOpen = false
+            com.music.spotui.ui.components.saveQueuePlaylist(context, name, ids)
+        }
     }
 
     val startPad = Immersive.Gutter + contentPadding.calculateStartPadding(direction)
@@ -348,6 +378,53 @@ fun ImmersiveQueuePanel(modifier: Modifier = Modifier, contentPadding: PaddingVa
                     song.shuffle.value = !shuffle
                 },
                 onRepeat = { SongPlayer.cycleRepeat() },
+                onSaveAsPlaylist = if (saveableTrackIds.isNotEmpty()) { { saveDialogOpen = true } } else null,
+                onSurpriseMe = {
+                    if (!moodBusy) {
+                        moodBusy = true
+                        discoveryScope.launch {
+                            try {
+                                com.music.spotui.ui.components.QueueDiscovery.surpriseMe(context, recProvider)
+                            } finally {
+                                moodBusy = false
+                            }
+                        }
+                    }
+                },
+            )
+        }
+        item(key = "rec-provider") {
+            com.music.spotui.ui.components.RecProviderChipRow(
+                selected = recProvider,
+                onSelect = {
+                    recProvider = it
+                    com.music.spotui.ui.components.RecProviderPrefs.setQueue(context, it)
+                },
+                modifier = Modifier.padding(top = 10.dp),
+            )
+        }
+        item(key = "mood-chips") {
+            if (com.music.spotui.di.YtmRuntime.chosen) com.music.spotui.ui.components.YtmQueueFilters(
+                immersive = true, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+            else com.music.spotui.ui.components.QueueMoodChipStrip(
+                activeMood = activeMood,
+                busy = moodBusy,
+                immersive = true,
+                onSelect = { mood ->
+                    activeMood = mood
+                    moodBusy = true
+                    discoveryScope.launch {
+                        try {
+                            val added = com.music.spotui.ui.components.QueueDiscovery.reshapeQueue(context, mood, recProvider)
+                            val msg = if (added > 0) context.getString(R.string.queue_mood_added, added, context.getString(mood.labelRes))
+                            else context.getString(R.string.queue_mood_empty)
+                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                        } finally {
+                            moodBusy = false
+                        }
+                    }
+                },
+                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
             )
         }
         if (hasCurrent) {
@@ -397,7 +474,7 @@ fun ImmersiveQueuePanel(modifier: Modifier = Modifier, contentPadding: PaddingVa
                 // A place the dragged row swaps with (it then changes part), never dragged itself.
                 ReorderableItem(reorder, key = k, enabled = false, animateItemModifier = queueMotion()) {
                     QueueHeading(
-                        title = if (contextName.isNotBlank()) stringResource(R.string.next_from, contextName) else stringResource(R.string.next_up),
+                        title = queue.nextUpLabel.ifBlank { if (contextName.isNotBlank()) stringResource(R.string.next_from, contextName) else stringResource(R.string.next_up) },
                         modifier = Modifier.padding(top = 16.dp, bottom = 6.dp),
                     )
                 }
@@ -427,7 +504,10 @@ fun ImmersiveQueuePanel(modifier: Modifier = Modifier, contentPadding: PaddingVa
             }
             items(order.subList(autoAt, order.size), key = { it }) { k -> rowItem(k) }
         }
-        if (!hasCurrent && order.isEmpty()) {
+        if (queue.loadingMore || queue.recommendationsFailed) item(key = "ytm-radio-status") {
+            com.music.spotui.ui.components.YtmRadioQueueStatus(queue.loadingMore, Modifier.padding(vertical = 12.dp))
+        }
+        if (!hasCurrent && order.isEmpty() && !queue.loadingMore && !queue.recommendationsFailed) {
             item(key = "empty") {
                 Text(
                     text = stringResource(R.string.immersive_queue_empty),
@@ -582,6 +662,8 @@ private fun QueueHeader(
     repeatMode: Int,
     onShuffle: () -> Unit,
     onRepeat: () -> Unit,
+    onSaveAsPlaylist: (() -> Unit)? = null,
+    onSurpriseMe: (() -> Unit)? = null,
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
@@ -589,6 +671,14 @@ private fun QueueHeader(
             style = Immersive.Title,
             modifier = Modifier.weight(1f),
         )
+        if (onSurpriseMe != null) {
+            QueueToggle(Icons.Rounded.AutoAwesome, stringResource(R.string.queue_surprise_me), false, onSurpriseMe)
+            Spacer(Modifier.width(8.dp))
+        }
+        if (onSaveAsPlaylist != null) {
+            QueueToggle(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.save_queue_as_playlist), false, onSaveAsPlaylist)
+            Spacer(Modifier.width(8.dp))
+        }
         QueueToggle(Icons.Rounded.Shuffle, stringResource(R.string.immersive_queue_shuffle), shuffle, onShuffle)
         Spacer(Modifier.width(8.dp))
         QueueToggle(

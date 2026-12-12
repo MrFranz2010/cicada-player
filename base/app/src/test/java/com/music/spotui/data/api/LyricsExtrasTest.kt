@@ -48,12 +48,27 @@ class LyricsExtrasTest {
         assertSame(bare, LyricsExtras.carry(bare, null))
     }
 
+    @Test fun romanizedLyricsKeepTranslationsFromAnotherSource() {
+        val original = Lyrics(listOf(line(0, "Hello", ro = "hello")), synced = true)
+        val other = Lyrics(listOf(line(0, "Hello", tr = "你好")), synced = true, translationLanguage = "zh")
+        val result = LyricsExtras.carry(original, other)
+        assertEquals(listOf("你好"), result.translationsFor("zh"))
+        assertEquals("hello", result.lines.single().romanization)
+    }
+
+    @Test fun translationOnlyCatalogueCanSupplementSpotifyInPriorityOrder() = kotlinx.coroutines.runBlocking {
+        val original = Lyrics(listOf(line(0, "Hello")), synced = true)
+        fun donor(text: String) = kotlinx.coroutines.CompletableDeferred<Lyrics?>(Lyrics(listOf(line(1, "Hello", tr = text)), synced = true, translationLanguage = "zh"))
+        val result = LyricsApi.withBacks(original, donor("你好"), donor("您好"))
+        assertEquals(listOf("你好"), result.translationsFor("zh"))
+    }
+
     @Test fun sourceTranslationsAreUsedOnlyInTheTargetLanguage() {
         val l = Lyrics(listOf(line(0, "a", tr = "A"), line(1, "b")), synced = true, language = "ja", translationLanguage = "en-US")
         assertEquals(listOf("A", null), l.translationsFor("en"))
         assertNull(l.translationsFor("fr"))
-        // The song already is in that language, or the translation's language is not known: the machine decides.
-        assertNull(l.copy(language = "en").translationsFor("en"))
+        // A dominant source language must not suppress a supplied translation.
+        assertEquals(listOf("A", null), l.copy(language = "en").translationsFor("en"))
         assertNull(l.copy(translationLanguage = null).translationsFor("en"))
         assertNull(Lyrics(listOf(line(0, "a")), synced = true, translationLanguage = "en").translationsFor("en"))
     }

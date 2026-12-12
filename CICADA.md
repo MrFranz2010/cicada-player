@@ -1,25 +1,34 @@
-# Cicada — the Cicada theme on the Orpheon engine
+# Cicada
 
-This is a fork of [Orpheon / Myspoti](https://github.com/kota-zo/Orpheon) (GPL-3.0) by
-kota-zo, restyled with the Cicada "AUDIO OBJECT SYSTEM" theme.
+Cicada is a phone music player with the "audio object" look: near-black paper, cream stock,
+one signal orange, mono type on labels, squared keys and a record at the centre of the player.
 
-- **Engine and features:** unchanged from Orpheon. Spotify sign-in on Spotify's own
-  page, YouTube Music at first start, playlists, queue, likes, downloads through
-  extensions, word-by-word lyrics, Spotify Connect, Android Auto, Android TV, Wear OS.
-- **Theme:** near-black page (#090A0A), one signal colour (#FF4C25), cream paper
-  (#E8E5DB), Space Grotesk display type with DM Mono labels, one-pixel borders and
-  hard 3 px shadows, Cicada slabs for the tab bar, the mini player, the chips and the
-  player, and a vinyl record behind the playing cover.
+It plays Spotify and YouTube Music, and it keeps the whole player of its base: queue, smart
+shuffle, automix, lyrics, offline downloads through extensions, Live Radio, Wear OS.
+
+## Base
+
+Cicada is a fork of **Revera** (`caruno-git/Revera`), which is itself a fork of
+**Orpheon** (`kota-zo/Orpheon`). Revera is the one that carries the Spotify account: its
+`api/` holds the account providers, the Web Player bridge (`spotifyweb`) and the native
+playback engine. The theme, the components and the branding are Cicada's.
+
+Both parents are licensed GPL-3.0; Cicada keeps that licence, and the notices of the base
+stay in the tree.
 
 ## Build
 
-```bash
+```sh
 cd base
+echo "sdk.dir=/path/to/android-sdk" > local.properties
 ./gradlew :app:assembleDebug
 ```
 
-The APK is in `base/app/build/outputs/apk/debug/`.
+The APK lands in `base/app/build/outputs/apk/debug/`. Java 21 and the Android SDK (platform 37)
+are needed; the native engine is plain Kotlin, no Rust toolchain is required.
 
-## Licence
+## Accounts
 
-GPL-3.0, as Orpheon. Original authorship and notices are kept.
+First launch offers **Spotify** (default), **YouTube Music**, or no account. Spotify signs in
+on Spotify's own page inside the app; a free account is enough to read the library and drive
+the Web Player. YouTube Music signs in on Google's page.

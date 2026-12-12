@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
@@ -162,6 +163,8 @@ private class DrawBackdropElement(
     }
 
     override fun update(node: DrawBackdropNode) {
+        val effectChanged = node.effects !== effects || node.shapeProvider.innerShape != shapeProvider.innerShape ||
+            node.backdropScale != backdropScale
         node.backdrop = backdrop
         node.shapeProvider = shapeProvider
         node.effects = effects
@@ -175,7 +178,7 @@ private class DrawBackdropElement(
         node.onDrawSurface = onDrawSurface
         node.onDrawFront = onDrawFront
         node.backdropScale = backdropScale
-        node.invalidateDrawCache()
+        if (effectChanged) node.invalidateDrawCache()
     }
 
     override fun InspectorInfo.inspectableProperties() {
@@ -244,6 +247,7 @@ private class DrawBackdropNode(
         }
 
     private var graphicsLayer: GraphicsLayer? = null
+    private val exportClipCache = BackdropClipCache()
 
     private val layoutLayerBlock: GraphicsLayerScope.() -> Unit = {
         clip = true
@@ -252,6 +256,7 @@ private class DrawBackdropNode(
     }
 
     private var layoutCoordinates: LayoutCoordinates? by mutableStateOf(null, neverEqualPolicy())
+    private val geometry = BackdropGeometry()
 
     private var padding by mutableFloatStateOf(0f)
 
@@ -353,9 +358,7 @@ private class DrawBackdropNode(
             recordLayer(this@DrawBackdropNode, layer) {
                 // Inside the surface's own shape, as on screen: a lens lifted past the bar's edge
                 // would otherwise show the blur's padding as a square of glass around it.
-                val clip = androidx.compose.ui.graphics.Path().apply {
-                    addOutline(shapeProvider.shape.createOutline(size, layoutDirection, this@recordLayer))
-                }
+                val clip = exportClipCache.path(shapeProvider.shape.createOutline(size, layoutDirection, this@recordLayer))
                 clipPath(clip) {
                     onDrawBehind?.invoke(this)
                     drawRecordedBackdrop()
@@ -364,12 +367,16 @@ private class DrawBackdropNode(
                 }
             }
             // Signal readers (e.g. the lifted selection pill) to redraw over the newly recorded bar glass (#172).
-            exportedBackdrop?.moves = (exportedBackdrop?.moves ?: 0) + 1
+            exportedBackdrop?.signalChange()
         }
     }
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
         if (coordinates.isAttached) {
+            val position = coordinates.localToWindow(Offset.Zero)
+            val axisX = coordinates.localToWindow(Offset(1f, 0f))
+            val axisY = coordinates.localToWindow(Offset(0f, 1f))
+            if (!geometry.changed(coordinates, position, coordinates.size, axisX, axisY)) return
             if (backdrop.isCoordinatesDependent) {
                 layoutCoordinates = coordinates
             } else {
@@ -379,7 +386,7 @@ private class DrawBackdropNode(
             }
             exportedBackdrop?.layerCoordinates = coordinates
             // Invalidate readers when the exported surface moves or repositions (#172).
-            exportedBackdrop?.moves = (exportedBackdrop?.moves ?: 0) + 1
+            exportedBackdrop?.signalChange()
         }
     }
 
@@ -418,6 +425,7 @@ private class DrawBackdropNode(
         }
 
         effectScope.reset()
+        geometry.reset()
         layoutCoordinates = null
         exportedBackdrop?.layerCoordinates = null
     }

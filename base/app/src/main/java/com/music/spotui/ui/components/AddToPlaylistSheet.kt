@@ -53,6 +53,9 @@ import com.music.spotui.data.api.EditablePlaylists
 import com.music.spotui.data.api.SpotifySync
 import com.music.spotui.data.entity.SongsModel
 
+// the most a picker waits for its full list before showing the last one.
+private const val PICKER_LOAD_MS = 15_000L
+
 /**
  * "Add to another playlist": one tap copies the track into a playlist the user picks.
  *
@@ -69,13 +72,19 @@ fun AddToPlaylistSheet(
     onDismiss: () -> Unit,
     excludePlaylistId: String? = null,
 ) {
+    if (song.url.removePrefix("catalog:").startsWith("ytmusic:track:")) {
+        YtmPlaylistPicker(song, onDismiss)
+        return
+    }
+
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     // The last list at once, read again behind it.
     var playlists by remember { mutableStateOf(EditablePlaylists.cachedWithCovers()) }
     var query by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         // Folders flattened: adding to a playlist does not need the folder tree.
-        playlists = EditablePlaylists.loadWithCovers()
+        // Bounded, as in the "Saved in" sheet: the last list shows rather than "Loading playlists" for long.
+        playlists = kotlinx.coroutines.withTimeoutOrNull(PICKER_LOAD_MS) { EditablePlaylists.loadWithCovers() } ?: playlists ?: emptyList()
     }
     // Filtered in one pass; accent-insensitive like the other "find" fields of the app.
     val shown = remember(playlists, query) {
@@ -159,7 +168,7 @@ internal fun PickRow(playlist: EditablePlaylist, onClick: () -> Unit) {
             Text(playlist.name, color = AppText, fontSize = 15.sp, fontWeight = FontWeight.Medium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                pluralStringResource(R.plurals.lbl_n_songs, playlist.trackCount, playlist.trackCount),
+                pluralStringResource(R.plurals.liked_songs_header_metadata_text, playlist.trackCount, playlist.trackCount),
                 color = androidx.compose.ui.graphics.Color.Gray, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }

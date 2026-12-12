@@ -154,7 +154,7 @@ fun ImmersiveLibraryScreen(navController: NavController) {
     val showsLoad by vm.followedShows.collectAsState()
     val followedShows = (showsLoad as? Response.Success)?.data.orEmpty()
     val context = LocalContext.current
-    LaunchedEffect(Unit) { ProfileCache.ensure(context) }
+    LaunchedEffect(com.music.spotui.di.YtmRuntime.chosen) { if (!com.music.spotui.di.YtmRuntime.chosen) ProfileCache.ensure(context) }
 
     // The first lists of the library load in the background, ready before a tap.
     LaunchedEffect((entries as? Response.Success)?.data?.take(8)?.map { it.spotifyId }) {
@@ -179,8 +179,11 @@ fun ImmersiveLibraryScreen(navController: NavController) {
     var searchActive by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var kind by rememberSaveable { mutableStateOf(LibraryChip.ALL) }
-    // The shows are only read once the Podcasts chip is chosen.
-    LaunchedEffect(kind) { if (kind == LibraryChip.PODCASTS) vm.loadFollowedShows() }
+    val podcastsShown = com.music.spotui.data.api.Features.PODCASTS && !com.music.spotui.di.YtmRuntime.chosen
+    LaunchedEffect(podcastsShown, kind, com.music.spotui.di.YtmRuntime.chosen) {
+        if (!LibraryChips.supported(kind, com.music.spotui.di.YtmRuntime.chosen, podcastsShown)) kind = LibraryChip.ALL
+        else if (podcastsShown && kind == LibraryChip.PODCASTS) vm.loadFollowedShows()
+    }
 
     if (showAccount) {
         ImmersiveAccountSheet(
@@ -199,9 +202,10 @@ fun ImmersiveLibraryScreen(navController: NavController) {
     // Read through the name, which redraws the screen once the account is known.
     val myId = ProfileCache.name?.let { ProfileCache.id }
     val artistSort = LibraryOrder.sort
-    val (shownEntries, shownArtists) = remember(kind, allEntries, followedArtists, followedShows, searchQuery, myId, artistSort) {
+    val (shownEntries, shownArtists) = remember(kind, allEntries, followedArtists, followedShows, searchQuery, myId, artistSort, podcastsShown) {
         val (byKind, artists) = LibraryChips.apply(
-            kind, allEntries, LibraryOrder.arrangeArtists(followedArtists, artistSort), LIBRARY_SONG_IDS, myId, followedShows, setOf(Api.HomeCache.EPISODES_ID),
+            kind, allEntries, LibraryOrder.arrangeArtists(followedArtists, artistSort), LIBRARY_SONG_IDS, myId, followedShows,
+            setOf(Api.HomeCache.EPISODES_ID, Api.HomeCache.NEW_EPISODES_ID), podcastsShown,
         )
         if (searchQuery.isBlank()) byKind to artists
         else byKind.filter {
@@ -219,7 +223,7 @@ fun ImmersiveLibraryScreen(navController: NavController) {
     val chipError = if (showsFailed) stringResource(R.string.library_podcasts_error) else null
     val retry: () -> Unit = { if (showsFailed) vm.loadFollowedShows(); if (entries !is Response.Success) vm.load() }
 
-    val title = stringResource(R.string.lbl_tab_library)
+    val title = stringResource(R.string.navigationbar_musicappitems_yourlibrary_title)
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
     val header: @Composable () -> Unit = {
@@ -241,7 +245,7 @@ fun ImmersiveLibraryScreen(navController: NavController) {
     val avatar = (account as? Response.Success)?.data
 
     val refreshing by vm.refreshing.collectAsState()
-    Box(Modifier.fillMaxSize().background(Immersive.Page)) {
+    Box(Modifier.fillMaxSize().background(Immersive.PageFill)) {
       // Pull down to read the library again, as in the Classic look.
       androidx.compose.material3.pulltorefresh.PullToRefreshBox(
         isRefreshing = refreshing,
@@ -284,12 +288,12 @@ fun ImmersiveLibraryScreen(navController: NavController) {
         ImmersiveTopBar(title, collapse) {
             ImmersiveBarAction(
                 Icons.Rounded.Add,
-                stringResource(R.string.lbl_playlist_create),
+                stringResource(R.string.create_playlist_content_description),
                 onClick = { creating = true },
             )
             ImmersiveBarAction(
                 Icons.Rounded.Search,
-                stringResource(R.string.lbl_library_search_hint),
+                stringResource(R.string.library_search_text_hint),
                 onClick = {
                     searchActive = !searchActive
                     if (!searchActive) searchQuery = ""
@@ -298,13 +302,13 @@ fun ImmersiveLibraryScreen(navController: NavController) {
             )
             // The whole 44 dp slot takes the tap, not only the 36 dp disc in it.
             Box(
-                Modifier.size(44.dp).immersiveClickable(onClick = { showAccount = true }),
+                Modifier.size(44.dp).immersiveClickable(onClick = { if (com.music.spotui.di.YtmRuntime.chosen) navController.navigate(Routes.Settings.route) else showAccount = true }),
                 contentAlignment = Alignment.Center,
             ) {
                 AvatarDisc(
                     url = avatar?.imageUrl,
                     initial = avatar?.name?.trim()?.firstOrNull()?.uppercase() ?: "•",
-                    contentDescription = stringResource(R.string.lbl_account),
+                    contentDescription = stringResource(R.string.account_title),
                     onClick = null,
                 )
             }
@@ -325,7 +329,7 @@ fun ImmersiveLibraryScreen(navController: NavController) {
 
 /** The library rows that hold songs rather than a playlist, for [LibraryChips.apply]. */
 private val LIBRARY_SONG_IDS = setOf(
-    Api.HomeCache.LIKED_SONGS_ID, Api.HomeCache.LOCAL_FILES_ID, Api.HomeCache.DOWNLOADS_ID,
+    Api.HomeCache.LIKED_SONGS_ID, com.music.spotui.data.api.YtmScreens.LIKED_MUSIC_URI, Api.HomeCache.LOCAL_FILES_ID, Api.HomeCache.DOWNLOADS_ID,
     com.music.spotui.radio.RadioFeaturePref.LIBRARY_ENTRY_ID,
 )
 
@@ -349,10 +353,10 @@ internal fun gridCollapse(state: LazyGridState): () -> Float {
  */
 @Composable
 private fun libraryEntries(entries: Response<List<LibraryEntry>>): Pair<List<LibraryEntry>, Int> {
-    val localName = stringResource(R.string.lbl_local_files)
-    val downloadsName = stringResource(R.string.lbl_downloads)
-    val localSubtitle = stringResource(R.string.lbl_playlist) + " • " + stringResource(R.string.local_playlist_subtitle)
-    val likedName = stringResource(R.string.lbl_liked_songs)
+    val localName = stringResource(R.string.local_files_title)
+    val downloadsName = stringResource(R.string.collection_downloaded)
+    val localSubtitle = stringResource(R.string.assisted_curation_search_playlist) + " • " + stringResource(R.string.local_playlist_subtitle)
+    val likedName = stringResource(R.string.collection_liked_songs_title)
     val radioName = stringResource(R.string.live_radio_title)
     val packageName = LocalContext.current.packageName
     val hasDownloads = com.music.spotui.data.offline.OfflineStore.tracks.isNotEmpty() ||
@@ -360,7 +364,7 @@ private fun libraryEntries(entries: Response<List<LibraryEntry>>): Pair<List<Lib
     val radioOn = com.music.spotui.radio.RadioFeaturePref.on
     val base = (entries as? Response.Success)?.data ?: emptyList()
     val localShown = com.music.spotui.data.preferences.LocalFilesPref.shown
-    val rootPinned = base.indexOfFirst { it.spotifyId == Api.HomeCache.LIKED_SONGS_ID } + (if (localShown) 2 else 1) +
+    val rootPinned = base.indexOfFirst { (it.spotifyId == Api.HomeCache.LIKED_SONGS_ID || it.uri == com.music.spotui.data.api.YtmScreens.LIKED_MUSIC_URI) } + (if (localShown) 2 else 1) +
         (if (radioOn) 1 else 0) + (if (hasDownloads) 1 else 0)
     val all = base.map {
         if (it.spotifyId == Api.HomeCache.LIKED_SONGS_ID) it.copy(name = likedName, subtitle = "") else it
@@ -377,7 +381,7 @@ private fun libraryEntries(entries: Response<List<LibraryEntry>>): Pair<List<Lib
         val downloads = LibraryEntry(
             spotifyId = Api.HomeCache.DOWNLOADS_ID, name = downloadsName, subtitle = "", coverUri = "", isPlaylist = true,
         )
-        val at = list.indexOfFirst { it.spotifyId == Api.HomeCache.LIKED_SONGS_ID } + 1
+        val at = list.indexOfFirst { (it.spotifyId == Api.HomeCache.LIKED_SONGS_ID || it.uri == com.music.spotui.data.api.YtmScreens.LIKED_MUSIC_URI) } + 1
         // The phone's own playlists: files of this phone, not on the account.
         val localLists = com.music.spotui.data.local.LocalPlaylists.list().map { p ->
             LibraryEntry(
@@ -450,12 +454,12 @@ private fun LibraryHeader(
                 query = query,
                 onQueryChange = onQuery,
                 onSubmit = {},
-                placeholder = stringResource(R.string.lbl_library_search_hint),
+                placeholder = stringResource(R.string.library_search_text_hint),
                 modifier = Modifier.padding(horizontal = Immersive.Gutter).padding(top = 4.dp, bottom = 4.dp),
             )
         }
         ImmersiveChipRow {
-            LibraryChipLabels.forEach { (k, label) ->
+            LibraryChipLabels.filter { LibraryChips.supported(it.first, com.music.spotui.di.YtmRuntime.chosen, com.music.spotui.data.api.Features.PODCASTS) }.forEach { (k, label) ->
                 ImmersiveChip(stringResource(label), selected = k == kind) { onKind(k) }
             }
         }
@@ -483,7 +487,7 @@ private fun prefetchLibraryEntry(entry: LibraryEntry) = when {
 private fun openLibraryEntry(entry: LibraryEntry, navController: NavController) {
     if (entry.isFolder) navController.navigate(folderRoute(entry.folderUri, entry.name))
     else if (entry.spotifyId.startsWith(LOCAL_PLAYLIST_PREFIX)) navController.navigate(localPlaylistRoute(entry.spotifyId.removePrefix(LOCAL_PLAYLIST_PREFIX)))
-    else if (entry.spotifyId.startsWith(Api.HomeCache.SHOW_PREFIX)) navController.navigate(showRoute(entry.spotifyId.removePrefix(Api.HomeCache.SHOW_PREFIX), entry.name))
+    else if (entry.spotifyId.startsWith(Api.HomeCache.SHOW_PREFIX)) navController.navigate(showRoute(entry.uri.takeIf { it.startsWith("spotify:audiobook:") || it.startsWith("spotify:show:") } ?: entry.spotifyId.removePrefix(Api.HomeCache.SHOW_PREFIX), entry.name))
     else if (entry.spotifyId == Api.HomeCache.DOWNLOADS_ID) navController.navigate(Routes.Downloads.route)
     else if (entry.spotifyId == Api.HomeCache.LOCAL_FILES_ID) navController.navigate(Routes.LocalFiles.route)
     else if (entry.spotifyId == com.music.spotui.radio.RadioFeaturePref.LIBRARY_ENTRY_ID) navController.navigate(Routes.LiveRadio.route)
@@ -639,7 +643,7 @@ internal fun LibraryList(
             }
             // Artists followed on the account.
             if (artists.isNotEmpty()) {
-                item(key = "library:artists-header") { SectionHeader(stringResource(R.string.lbl_followed_artists)) }
+                item(key = "library:artists-header") { SectionHeader(stringResource(R.string.song_dna_search_chip_followed_artists)) }
                 itemsIndexed(artists, key = { _, a -> "artist:${a.id.ifBlank { a.name }}" }) { _, artist ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -656,7 +660,7 @@ internal fun LibraryList(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Text(text = stringResource(R.string.lbl_artist), style = Immersive.Subhead)
+                            Text(text = stringResource(R.string.artist_subtitle), style = Immersive.Subhead)
                         }
                     }
                 }
@@ -871,7 +875,7 @@ private fun LibraryGrid(
         }
         if (artists.isNotEmpty()) {
             item(key = "library:artists-header", span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.immersiveBleed(Immersive.Gutter)) { SectionHeader(stringResource(R.string.lbl_followed_artists)) }
+                Box(Modifier.immersiveBleed(Immersive.Gutter)) { SectionHeader(stringResource(R.string.song_dna_search_chip_followed_artists)) }
             }
             itemsIndexed(artists, key = { _, a -> "artist:${a.id.ifBlank { a.name }}" }) { _, artist ->
                 Column(
@@ -887,7 +891,7 @@ private fun LibraryGrid(
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
                     )
-                    Text(text = stringResource(R.string.lbl_artist), style = Immersive.Caption, textAlign = TextAlign.Center)
+                    Text(text = stringResource(R.string.artist_subtitle), style = Immersive.Caption, textAlign = TextAlign.Center)
                 }
             }
         }

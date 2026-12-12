@@ -129,6 +129,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material3.Icon
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
@@ -155,7 +156,11 @@ import com.music.spotui.ui.components.shareLyricLines
  * list keeps clear of whatever the player draws over it.
  */
 @Composable
-fun ImmersiveLyricsPanel(modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues()) {
+fun ImmersiveLyricsPanel(
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(),
+    onExpand: (() -> Unit)? = null,
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val vm: LyricsViewModel = viewModel()
     val song = Graph.currentSongState
@@ -207,6 +212,10 @@ fun ImmersiveLyricsPanel(modifier: Modifier = Modifier, contentPadding: PaddingV
             // the lines they were made for.
             key(trackKey) {
                 Box(modifier) {
+                    val target = com.music.spotui.ui.components.readerLanguage()
+                    val canRomanize = current.lyrics.hasRomanization
+                    val showTranslateButton = com.music.spotui.data.preferences.LyricsTranslateButtonPref.on
+                    val controlsVisible = !selecting && (onExpand != null || canRomanize || showTranslateButton)
                     // Other lyrics for the same song (the line-timed ones shown first, then the
                     // word-timed ones): each has its own list, opened on the line being sung, and the
                     // new one fades in over the old. Reported: the lines jumped when the words came,
@@ -218,21 +227,20 @@ fun ImmersiveLyricsPanel(modifier: Modifier = Modifier, contentPadding: PaddingV
                         val live = shown === current.lyrics
                         // The translation the song options sheet turned on, line for line with the source's.
                         LyricsList(
-                            shown, trackKey, Modifier.fillMaxSize(), contentPadding, vm,
+                            shown, trackKey,
+                            Modifier.fillMaxSize().padding(end = if (controlsVisible) 48.dp else 0.dp),
+                            contentPadding, vm,
                             translations = current.translations.takeIf { live && current.showTranslation },
                             romanizing = LyricsRomanizationPref.on && shown.hasRomanization,
                         )
                     }
-                    // The romanization, when the lyrics have one, then the Classic screen's translation,
+                    // Expand the panel, then romanization when present and the Classic screen's translation,
                     // with its language setting and its service: the lyrics are only sent when it is
-                    // tapped. Not offered for a song already in that language.
-                    val target = com.music.spotui.ui.components.readerLanguage()
-                    val canRomanize = current.lyrics.hasRomanization
-                    val canTranslate = !LyricsViewModel.sameLanguage(current.sourceLanguage, target)
-                    if (!selecting && (canRomanize || canTranslate)) {
+                    // tapped, including songs with verses in several languages.
+                    if (controlsVisible) {
                         val layoutDirection = LocalLayoutDirection.current
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
                                 .padding(
@@ -240,15 +248,21 @@ fun ImmersiveLyricsPanel(modifier: Modifier = Modifier, contentPadding: PaddingV
                                     end = Immersive.Gutter + contentPadding.calculateEndPadding(layoutDirection),
                                 ),
                         ) {
+                            if (onExpand != null) LyricsToggle(
+                                icon = Icons.Rounded.OpenInFull,
+                                description = stringResource(R.string.lyrics_fullscreen),
+                                on = false,
+                                onClick = onExpand,
+                            )
                             if (canRomanize) LyricsToggle(
                                 icon = Icons.Rounded.Abc,
                                 description = stringResource(R.string.lyrics_romanize),
                                 on = LyricsRomanizationPref.on,
                                 onClick = { LyricsRomanizationPref.set(context, !LyricsRomanizationPref.on) },
                             )
-                            if (canTranslate) LyricsToggle(
+                            if (showTranslateButton) LyricsToggle(
                                 icon = Icons.Rounded.Translate,
-                                description = stringResource(R.string.lbl_lyrics_translate_chip),
+                                description = stringResource(if (current.showTranslation) R.string.lyrics_hide_translation else R.string.lyrics_fullscreen_chip_label_translate),
                                 on = current.showTranslation,
                                 loading = current.translating && current.translationRequested,
                                 onClick = { vm.toggleTranslation(target) },
@@ -624,7 +638,7 @@ private fun LyricsList(
                 since = since,
                 // Reading to pick lines flattens the stack the way reading by hand does.
                 browsing = browsing || selecting,
-                blurOk = blurOk,
+                blurOk = blurOk && com.music.spotui.data.preferences.LyricsBlurPref.on,
                 glowing = blurOk,
                 clock = clock,
                 noteMeasurer = noteMeasurer,
@@ -735,11 +749,9 @@ private fun PanelRow(
         return
     }
 
-    val style = if (synced) {
-        Immersive.Lyric
-    } else {
-        Immersive.Lyric.copy(fontSize = 26.sp, lineHeight = 33.sp)
-    }
+    val appearance = com.music.spotui.ui.components.rememberLyricsAppearance()
+    val baseStyle = if (synced) Immersive.Lyric else Immersive.Lyric.copy(fontSize = 26.sp, lineHeight = 33.sp)
+    val style = baseStyle.copy(fontSize = baseStyle.fontSize * appearance.scale, lineHeight = baseStyle.lineHeight * appearance.scale)
     val lane = endLane(row, duet)
     val lineStyle = remember(style, row.text, lane) { voiceStyle(style, row.text, lane) }
     // The stack sits fractionally back and the playing line comes forward to meet you. Rows
@@ -866,7 +878,7 @@ private fun PanelRow(
             val romanized = row.romanization.takeIf { romanizing }
             if (row.background != null) {
                 PanelBackground(
-                    row = row, clock = clock, style = secondaryStyle(BACKGROUND_STYLE, lane),
+                    row = row, clock = clock, style = secondaryStyle(BACKGROUND_STYLE.copy(fontSize = BACKGROUND_STYLE.fontSize * appearance.scale, lineHeight = BACKGROUND_STYLE.lineHeight * appearance.scale), lane),
                     isActive = isActive, sung = sung, synced = synced, lane = lane,
                     modifier = Modifier.fillMaxWidth().padding(start = GLOW_ROOM, end = GLOW_ROOM, bottom = if (romanized != null || translation != null) 4.dp else GLOW_ROOM),
                 )
@@ -874,7 +886,7 @@ private fun PanelRow(
             if (romanized != null) {
                 Text(
                     text = romanized,
-                    style = secondaryStyle(ROMANIZATION_STYLE, lane),
+                    style = secondaryStyle(ROMANIZATION_STYLE.copy(fontSize = ROMANIZATION_STYLE.fontSize * appearance.scale, lineHeight = ROMANIZATION_STYLE.lineHeight * appearance.scale), lane),
                     color = Immersive.TextSecondary,
                     modifier = Modifier.fillMaxWidth().padding(start = GLOW_ROOM, end = GLOW_ROOM, bottom = if (translation != null) 10.dp else GLOW_ROOM),
                 )
@@ -882,7 +894,7 @@ private fun PanelRow(
             if (translation != null) {
                 Text(
                     text = translation,
-                    style = secondaryStyle(TRANSLATION_STYLE, lane),
+                    style = secondaryStyle(TRANSLATION_STYLE.copy(fontSize = TRANSLATION_STYLE.fontSize * appearance.scale, lineHeight = TRANSLATION_STYLE.lineHeight * appearance.scale), lane),
                     color = Immersive.TextSecondary,
                     modifier = Modifier.fillMaxWidth().padding(start = GLOW_ROOM, end = GLOW_ROOM, bottom = GLOW_ROOM),
                 )
@@ -902,9 +914,9 @@ private fun ShareBar(canShare: Boolean, onCancel: () -> Unit, onShare: () -> Uni
             modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ImmersiveButton(stringResource(R.string.action_cancel_label), onCancel, Modifier.weight(1f))
+            ImmersiveButton(stringResource(R.string.cancel), onCancel, Modifier.weight(1f))
             ImmersiveButton(
-                stringResource(R.string.lbl_lyrics_share), onShare, Modifier.weight(1f),
+                stringResource(R.string.lyrics_fullscreen_chip_label_share), onShare, Modifier.weight(1f),
                 icon = Icons.Rounded.Share, filled = true, enabled = canShare,
             )
         }
@@ -1084,7 +1096,7 @@ private fun PanelVoice(
     // handover rather than cut, so a line warms as it is reached and cools as it is left.
     // Lyrics with no timing have no line being sung, and stay white throughout.
     val color by animateColorAsState(
-        targetValue = if (isActive || !synced) Color.White else Immersive.TextSecondary.copy(alpha = 0.85f),
+        targetValue = com.music.spotui.ui.components.rememberLyricsAppearance().color(if (isActive || !synced) Color.White else Immersive.TextSecondary.copy(alpha = 0.85f)),
         label = "lyricLineColor",
     )
     if (row.isWordSynced && synced) {
@@ -1142,7 +1154,7 @@ private fun PanelBackground(
     modifier: Modifier = Modifier,
 ) {
     val color by animateColorAsState(
-        targetValue = if (isActive || !synced) Color.White else Immersive.TextSecondary.copy(alpha = 0.85f),
+        targetValue = com.music.spotui.ui.components.rememberLyricsAppearance().color(if (isActive || !synced) Color.White else Immersive.TextSecondary.copy(alpha = 0.85f)),
         label = "lyricBackgroundColor",
     )
     val dimmer = modifier.graphicsLayer { alpha = BACKGROUND_ALPHA }

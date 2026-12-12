@@ -62,6 +62,29 @@ object LyricsRomanizationPref {
     }
 }
 
+/** Blur inactive lyrics in the Immersive player. Read as state so changes apply immediately. */
+object LyricsBlurPref {
+    private const val KEY = "lyrics_blur"
+    var on by androidx.compose.runtime.mutableStateOf(prefs(com.music.spotui.di.Graph.app).getBoolean(KEY, true))
+        private set
+
+    fun set(c: Context, value: Boolean) {
+        on = value
+        prefs(c).edit().putBoolean(KEY, value).apply()
+    }
+}
+
+object LyricsTranslateButtonPref {
+    private const val KEY = "lyrics_translate_button_visible"
+    var on by androidx.compose.runtime.mutableStateOf(prefs(com.music.spotui.di.Graph.app).getBoolean(KEY, true))
+        private set
+
+    fun set(c: Context, value: Boolean) {
+        on = value
+        prefs(c).edit().putBoolean(KEY, value).apply()
+    }
+}
+
 /** The bottom bar: fading into the list (the default), or solid black. Read by the bar as state. */
 object SolidNavBar {
     private const val KEY = "solid_nav_bar"
@@ -74,12 +97,37 @@ object SolidNavBar {
     }
 }
 
+/** Best effort only: Android and the current audio route still control whether media is audible. */
+object MusicDuringCallsPref {
+    private const val KEY = "music_during_calls"
+    var on by androidx.compose.runtime.mutableStateOf(prefs(com.music.spotui.di.Graph.app).getBoolean(KEY, false))
+        private set
+
+    fun set(c: Context, value: Boolean) {
+        if (on == value) return
+        on = value
+        prefs(c).edit().putBoolean(KEY, value).apply()
+        com.music.spotui.di.SongPlayer.refreshCallPolicy()
+    }
+}
+
 /** "When your music ends, keep playing similar songs" (on by default). Read by the player. */
 object AutoplayPref {
     private const val KEY = "autoplay_similar"
     var on by androidx.compose.runtime.mutableStateOf(prefs(com.music.spotui.di.Graph.app).getBoolean(KEY, true))
         private set
 
+    fun set(c: Context, value: Boolean) {
+        on = value
+        prefs(c).edit().putBoolean(KEY, value).apply()
+    }
+}
+
+/** YTM's optional radio after a playlist, independent of single-track radio. */
+object YtmPlaylistAutoplayPref {
+    private const val KEY = "ytm_continue_after_playlist"
+    var on by androidx.compose.runtime.mutableStateOf(prefs(com.music.spotui.di.Graph.app).getBoolean(KEY, false))
+        private set
     fun set(c: Context, value: Boolean) {
         on = value
         prefs(c).edit().putBoolean(KEY, value).apply()
@@ -100,6 +148,39 @@ object AppShufflePref {
         on = value
         prefs(c).edit().putBoolean(KEY, value).apply()
         if (!value) com.music.spotui.di.AppShuffle.forget()
+    }
+}
+
+/**
+ * "Count extension plays on your music account": a song an extension streams live is played by the
+ * chosen account provider's web player too ([AccountProviderPref]: Spotify's Web Player, YouTube
+ * Music's web app), unheard, so the provider counts it (and Spotify Connect sees and controls it; see
+ * [com.music.spotui.di.AccountSync]). Off: the extension's stream alone. Off for a new install; an
+ * install from before this default keeps what it had (on, the earlier default, when never changed),
+ * and the value read the first time is stored so a later update keeps it. Downloads are never
+ * synced (the earlier "Sync downloaded songs with Spotify" key, `download_spotify_sync`, is no
+ * longer read).
+ */
+object ConnectMirrorPref {
+    private const val KEY = "connect_mirror"
+    var on by androidx.compose.runtime.mutableStateOf(initial(com.music.spotui.di.Graph.app))
+        private set
+
+    private fun initial(c: Context): Boolean {
+        val p = prefs(c)
+        if (p.contains(KEY)) return p.getBoolean(KEY, false)
+        // Never set: an update of an older install or a TV had it on by default, a new phone install starts off.
+        val updated = com.music.spotui.ui.tv.Tv.isTv(c) ||
+            runCatching { c.packageManager.getPackageInfo(c.packageName, 0).let { it.lastUpdateTime > it.firstInstallTime } }
+                .getOrDefault(false)
+        p.edit().putBoolean(KEY, updated).apply()
+        return updated
+    }
+
+    fun set(c: Context, value: Boolean) {
+        on = value
+        prefs(c).edit().putBoolean(KEY, value).apply()
+        com.music.spotui.di.AccountSync.listen.refresh()
     }
 }
 
@@ -235,6 +316,32 @@ object HideDjPref {
     }
 }
 
+object HidePodcastsPref {
+    private const val KEY = "hide_podcasts"
+    var on by androidx.compose.runtime.mutableStateOf(
+        runCatching { prefs(com.music.spotui.di.Graph.app).getBoolean(KEY, false) }.getOrDefault(false)
+    )
+        private set
+
+    fun set(c: Context, value: Boolean) {
+        on = value
+        prefs(c).edit().putBoolean(KEY, value).apply()
+    }
+}
+
+object HideAudiobooksPref {
+    private const val KEY = "hide_audiobooks_home"
+    var on by androidx.compose.runtime.mutableStateOf(
+        runCatching { prefs(com.music.spotui.di.Graph.app).getBoolean(KEY, false) }.getOrDefault(false)
+    )
+        private set
+
+    fun set(c: Context, value: Boolean) {
+        on = value
+        prefs(c).edit().putBoolean(KEY, value).apply()
+    }
+}
+
 fun getCrossfadeSeconds(c: Context): Int =
     prefs(c).getInt(KEY_CROSSFADE, 0).coerceIn(0, CrossfadePref.MAX)
 
@@ -242,6 +349,10 @@ fun getCrossfadeSeconds(c: Context): Int =
 fun applyCrossfade(seconds: Int) {
     // The local player: its audio offload is allowed only without a crossfade, its fade timer follows.
     com.music.spotui.di.LocalPlayer.crossfadeChanged()
+    val runtime = app.myspoti.host.android.MyspotiRuntime
+    if (!runtime.isStarted) return
+    // AutoMix on: the crossfade length is only kept for later, the Spotify songs get a short fade.
+    runtime.spotify.player.crossfadeSeconds = if (com.music.spotui.automix.AutoMix.on) TransitionPref.SPOTIFY_FADE_SECONDS else seconds
 }
 
 fun getLyricTranslateLang(c: Context): String =
@@ -285,11 +396,72 @@ object PlayerLyricsCardPref {
     }
 }
 
+object PlayerLyricsPreviewLinesPref {
+    private const val KEY = "player_lyrics_preview_lines"
+    var lines by androidx.compose.runtime.mutableIntStateOf(
+        prefs(com.music.spotui.di.Graph.app).getInt(KEY, 1).coerceIn(1, 3)
+    )
+        private set
+
+    fun set(c: Context, value: Int) {
+        val clamped = value.coerceIn(1, 3)
+        lines = clamped
+        prefs(c).edit().putInt(KEY, clamped).apply()
+    }
+}
+
 /**
  * "Source and quality in the player" (Settings > Display, both looks): the line that says what
  * plays and how (under the title in the Immersive look, under the device in the Classic one). On
  * by default; off, the player's menu has the Sound quality row (and Stats for nerds) instead.
  */
+object ArtworkLoopPref {
+    private const val KEY = "artwork_loop"
+    var on by androidx.compose.runtime.mutableStateOf(prefs(com.music.spotui.di.Graph.app).getBoolean(KEY, false))
+        private set
+    fun set(c: Context, value: Boolean) {
+        on = value
+        prefs(c).edit().putBoolean(KEY, value).apply()
+    }
+}
+
+object ImmersiveChromePref {
+    private val store get() = prefs(com.music.spotui.di.Graph.app)
+    var handle by androidx.compose.runtime.mutableStateOf(store.getBoolean("player_handle_visible", true))
+        private set
+    var stats by androidx.compose.runtime.mutableStateOf(store.getBoolean("player_stats_shortcut", false))
+        private set
+    var canvas by androidx.compose.runtime.mutableStateOf(store.getBoolean("player_canvas_focus", false))
+        private set
+    fun handle(value: Boolean) { handle = value; store.edit().putBoolean("player_handle_visible", value).apply() }
+    fun stats(value: Boolean) { stats = value; store.edit().putBoolean("player_stats_shortcut", value).apply() }
+    fun canvas(value: Boolean) { canvas = value; store.edit().putBoolean("player_canvas_focus", value).apply() }
+}
+
+/** Contained cover size and the separate full-screen mode. Keeps the last chosen geometry. */
+object ImmersivePlayerCoverPref {
+    private const val SIZE = "immersive_player_cover_scale"
+    private const val FULLSCREEN = "immersive_player_cover_fullscreen_v2"
+    private const val LEGACY_SIZE = "immersive_player_cover_size"
+    private val store get() = prefs(com.music.spotui.di.Graph.app)
+    var size by androidx.compose.runtime.mutableStateOf(
+        store.getFloat(SIZE, if (store.contains(LEGACY_SIZE)) PlayerCoverSizing.migrateSize(store.getFloat(LEGACY_SIZE, 0f)) else 1f).coerceIn(0f, 1f)
+    )
+        private set
+    var fullScreen by androidx.compose.runtime.mutableStateOf(
+        store.getBoolean(FULLSCREEN, if (store.contains(LEGACY_SIZE)) store.getFloat(LEGACY_SIZE, 0f) >= 1f
+            else store.getBoolean("immersive_player_fullscreen_cover", true))
+    )
+        private set
+
+    fun previewSize(value: Float) { size = value.coerceIn(0f, 1f) }
+    fun saveSize(c: Context) { prefs(c).edit().putFloat(SIZE, size).apply() }
+    fun setFullScreen(c: Context, value: Boolean) {
+        fullScreen = value
+        prefs(c).edit().putBoolean(FULLSCREEN, value).apply()
+    }
+}
+
 object PlayerSourceLinePref {
     private const val KEY = "player_source_line"
     var on by androidx.compose.runtime.mutableStateOf(prefs(com.music.spotui.di.Graph.app).getBoolean(KEY, true))

@@ -61,19 +61,21 @@ private class SourceChoices(val ids: List<String>, val names: Map<String, String
  */
 @Composable
 fun SourcePicker(modifier: Modifier = Modifier) {
+    if ((com.music.spotui.di.YtmWebPlayback.active && !com.music.spotui.di.YtmWebPlayback.isSource) || SongPlayer.nowPlaying.value.uri.startsWith("ytmusic:")) return
     val registry by Extensions.registry.collectAsState()
     val lead by Extensions.sessionSource.collectAsState()
     val answers = ExtensionAudio.answers.intValue
     val uri = SongPlayer.nowPlaying.value.uri
     val local = LocalPlayer.active.value
     // The account's player first, the extensions in the order they are asked in.
-    val ids = remember(registry, lead) { Extensions.audioChoices().sortedBy { it != ACCOUNT_SOURCE } }
+    val ids = remember(registry, lead, com.music.spotui.di.YtmRuntime.signedIn, com.music.spotui.data.preferences.YtmAudioSourcePref.on, com.music.spotui.data.preferences.AccountProviderPref.id) { Extensions.audioChoices().sortedBy { it != ACCOUNT_SOURCE } }
     if (ids.none { it != ACCOUNT_SOURCE } || uri.startsWith("spotify:episode:")) return
     val account = stringResource(R.string.sources_account)
-    val names = remember(ids, registry, account) { ids.associateWith { if (it == ACCOUNT_SOURCE) account else registry.find(it)?.name ?: it } }
-    val playing = remember(uri, local, answers, SongPlayer.routing) {
+    val names = remember(ids, registry, account) { ids.associateWith { if (it == ACCOUNT_SOURCE) account else com.music.spotui.extensions.BuiltinAudioSources.name(it) ?: registry.find(it)?.name ?: it } }
+    val playing = remember(uri, local, answers, SongPlayer.routing, com.music.spotui.di.YtmWebPlayback.isSource) {
         when {
             SongPlayer.routing -> null
+            com.music.spotui.di.YtmWebPlayback.isSource -> com.music.spotui.extensions.BuiltinAudioSources.YTM
             !local -> ACCOUNT_SOURCE
             // A song played from its download plays from no source.
             else -> LocalPlayer.current()?.uri?.takeIf { it.scheme == ExtensionAudio.SCHEME }?.lastPathSegment?.let(ExtensionAudio::providerOf)

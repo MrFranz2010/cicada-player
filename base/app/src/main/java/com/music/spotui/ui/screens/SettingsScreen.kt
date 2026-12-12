@@ -59,6 +59,7 @@ import androidx.navigation.NavController
 import app.myspoti.engine.R
 import kotlinx.coroutines.launch
 import com.music.spotui.ui.components.DownloadQualityPicker
+import com.music.spotui.ui.components.StreamingQualityPicker
 import com.music.spotui.ui.theme.AppBackground
 
 /**
@@ -81,12 +82,12 @@ fun SettingsScreen(navController: NavController) {
     // Settings' search: null while closed.
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     androidx.activity.compose.BackHandler(enabled = query != null) { query = null }
-    Column(Modifier.fillMaxSize().background(AppBackground).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(com.music.spotui.ui.theme.PageFill).statusBarsPadding()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(4.dp)) {
             IconButton(onClick = { if (sub != null) sub = null else navController.popBackStack() }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.lbl_back), tint = AppText)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.accessibility_navigate_back), tint = AppText)
             }
-            Text(stringResource(if (sub == SUB_TRANSITIONS) R.string.settings_transitions_title else R.string.settings_screen_title),
+            Text(stringResource(when (sub) { SUB_TRANSITIONS -> R.string.settings_transitions_title; SUB_WALLPAPER -> R.string.wallpaper_title; SUB_THEMES -> R.string.themes_title; else -> R.string.settings_title }),
                 color = AppText, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             if (sub == null) IconButton(onClick = { query = if (query == null) "" else null }) {
                 Icon(androidx.compose.material.icons.Icons.Default.Search, contentDescription = stringResource(R.string.settings_search), tint = AppText)
@@ -117,7 +118,7 @@ fun SettingsScreen(navController: NavController) {
                         Column(
                             Modifier.fillMaxWidth().clickable {
                                 query = null
-                                if (h.place == SUB_TRANSITIONS) sub = SUB_TRANSITIONS else tab = h.place.toInt()
+                                if (h.place == SUB_TRANSITIONS || h.place == SUB_WALLPAPER || h.place == SUB_THEMES) sub = h.place else tab = h.place.toInt()
                             }.padding(horizontal = 20.dp, vertical = 10.dp),
                         ) {
                             Text(stringResource(h.title), color = AppText, fontSize = 16.sp)
@@ -131,6 +132,20 @@ fun SettingsScreen(navController: NavController) {
         if (sub == SUB_TRANSITIONS) {
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
                 TransitionsRow()
+                Spacer(Modifier.height(com.music.spotui.ui.components.bottomBarsSpace()))
+            }
+            return@Column
+        }
+        if (sub == SUB_THEMES) {
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+                ThemesPage()
+                Spacer(Modifier.height(com.music.spotui.ui.components.bottomBarsSpace()))
+            }
+            return@Column
+        }
+        if (sub == SUB_WALLPAPER) {
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+                WallpaperPage()
                 Spacer(Modifier.height(com.music.spotui.ui.components.bottomBarsSpace()))
             }
             return@Column
@@ -162,14 +177,54 @@ fun SettingsScreen(navController: NavController) {
             val session by com.music.spotui.extensions.Extensions.sessionSource.collectAsStateWithLifecycle()
             if (tab == 0) {
             Section(R.string.settings_section_playback)
-            // The first audio source, when it is an extension announcing settings here: its settings.
+            OptionRow(
+                label = stringResource(R.string.volume_pause_zero_title),
+                detail = stringResource(R.string.volume_pause_zero_detail),
+                checked = com.music.spotui.di.VolumePlayback.pauseAtZero,
+                onChecked = { com.music.spotui.di.VolumePlayback.setPause(it) },
+            )
+            OptionRow(
+                label = stringResource(R.string.volume_resume_positive_title),
+                detail = stringResource(R.string.volume_resume_positive_detail),
+                checked = com.music.spotui.di.VolumePlayback.resumeAboveZero,
+                onChecked = { com.music.spotui.di.VolumePlayback.setResume(it) },
+            )
+            OptionRow(
+                label = stringResource(R.string.lossless_wifi_only_title),
+                detail = stringResource(R.string.lossless_wifi_only_detail),
+                checked = com.music.spotui.data.preferences.LosslessWifiPref.on,
+                onChecked = { com.music.spotui.data.preferences.LosslessWifiPref.set(ctx, it) },
+            )
+            OptionRow(
+                label = stringResource(R.string.wait_extensions_title),
+                detail = stringResource(R.string.wait_extensions_detail),
+                checked = com.music.spotui.data.preferences.ExtensionStartupPref.waitForExtensions,
+                onChecked = { com.music.spotui.data.preferences.ExtensionStartupPref.set(ctx, it) },
+            )
+            // An extension above Spotify: its settings, and Spotify's quality (kept, still used for what Spotify plays) leaves.
             val ext = remember(registry, session) { com.music.spotui.extensions.Extensions.sectionPlacement(app.myspoti.extensions.SettingSection.PLAYBACK) }
             ext?.let { ExtensionSectionSettings(it) }
+            if (ext?.hidesAppQuality != true) {
+                StreamingQualityPicker(title = R.string.quality_streaming_wifi_title)
+                StreamingQualityPicker(cellular = true, title = R.string.quality_streaming_cell_title)
+            }
             OptionRow(
                 label = stringResource(R.string.settings_autoplay_title),
                 detail = stringResource(R.string.settings_autoplay_detail),
                 checked = com.music.spotui.data.preferences.AutoplayPref.on,
                 onChecked = { com.music.spotui.data.preferences.AutoplayPref.set(ctx, it) },
+            )
+            if (com.music.spotui.di.YtmRuntime.chosen) OptionRow(
+                label = stringResource(R.string.ytm_continue_after_playlist_title),
+                detail = stringResource(R.string.ytm_continue_after_playlist_detail),
+                checked = com.music.spotui.data.preferences.YtmPlaylistAutoplayPref.on,
+                onChecked = { com.music.spotui.data.preferences.YtmPlaylistAutoplayPref.set(ctx, it) },
+            )
+            OptionRow(
+                label = stringResource(R.string.music_during_calls_title),
+                detail = stringResource(R.string.music_during_calls_detail),
+                checked = com.music.spotui.data.preferences.MusicDuringCallsPref.on,
+                onChecked = { com.music.spotui.data.preferences.MusicDuringCallsPref.set(ctx, it) },
             )
             OptionRow(
                 label = stringResource(R.string.myspoti_shuffle_title),
@@ -188,6 +243,14 @@ fun SettingsScreen(navController: NavController) {
             }
             // What keeps the music going and what the headset buttons do.
             Section(R.string.settings_section_controls)
+            // The native engine plays the account's songs instead of the hidden page (on by default).
+            var nativeAudio by remember { mutableStateOf(com.music.spotui.di.NativeAudio.enabled) }
+            OptionRow(
+                label = stringResource(R.string.settings_native_audio_title),
+                detail = stringResource(R.string.settings_native_audio_detail),
+                checked = nativeAudio,
+                onChecked = { nativeAudio = it; com.music.spotui.di.NativeAudio.set(ctx, it) },
+            )
             var keepPlaying by remember { mutableStateOf(app.myspoti.host.android.PlaybackService.keepsPlayingOnClose(ctx)) }
             OptionRow(
                 label = stringResource(R.string.settings_keep_playing_title),
@@ -208,6 +271,18 @@ fun SettingsScreen(navController: NavController) {
                 detail = stringResource(R.string.energy_saver_summary),
                 checked = energy.manualSaver,
                 onChecked = app.myspoti.power.EnergySettings::setSaver,
+            )
+            OptionRow(
+                label = stringResource(R.string.smooth_display_title),
+                detail = stringResource(R.string.smooth_display_summary),
+                checked = energy.smoothDisplay,
+                onChecked = app.myspoti.power.EnergySettings::setSmoothDisplay,
+            )
+            OptionRow(
+                label = stringResource(R.string.thermal_guard_title),
+                detail = stringResource(if (energy.policy.thermalLimited) R.string.thermal_guard_active else R.string.thermal_guard_summary),
+                checked = energy.thermalGuard,
+                onChecked = app.myspoti.power.EnergySettings::setThermalGuard,
             )
             OptionRow(
                 label = stringResource(R.string.data_saver_title),
@@ -268,6 +343,8 @@ fun SettingsScreen(navController: NavController) {
                 Text(stringResource(R.string.hidden_songs_title), color = AppText, fontSize = 16.sp)
                 Text(stringResource(R.string.hidden_songs_detail), color = AppMuted, fontSize = 12.sp)
             }
+            // Podcasts: SponsorBlock (SponsorBlockSettings.kt).
+            SponsorBlockSettings()
             }
             if (tab == TAB_LYRICS) {
             // Lyrics: word by word (karaoke) first, or line by line with Spotify's first.
@@ -318,13 +395,26 @@ fun SettingsScreen(navController: NavController) {
                 checked = com.music.spotui.data.preferences.LyricsRomanizationPref.on,
                 onChecked = { com.music.spotui.data.preferences.LyricsRomanizationPref.set(ctx, it) },
             )
+            OptionRow(
+                label = stringResource(R.string.lyrics_show_translate_button),
+                detail = stringResource(R.string.lyrics_button_detail),
+                checked = com.music.spotui.data.preferences.LyricsTranslateButtonPref.on,
+                onChecked = { com.music.spotui.data.preferences.LyricsTranslateButtonPref.set(ctx, it) },
+            )
+            OptionRow(
+                label = stringResource(R.string.settings_lyrics_blur_title),
+                detail = stringResource(R.string.settings_lyrics_blur_detail),
+                checked = com.music.spotui.data.preferences.LyricsBlurPref.on,
+                onChecked = { com.music.spotui.data.preferences.LyricsBlurPref.set(ctx, it) },
+            )
             LyricsTranslationRow()
+            com.music.spotui.ui.components.LyricsAppearanceControls()
             }
             if (tab == TAB_DOWNLOADS) {
             Section(R.string.settings_section_downloads)
             // Its role quality takes the place of the app's (kept, and still passed to every extension as `quality`).
             val ext = remember(registry) { com.music.spotui.extensions.Extensions.sectionPlacement(app.myspoti.extensions.SettingSection.DOWNLOADS) }
-            if (ext?.hidesAppQuality != true) DownloadQualityPicker()
+            DownloadQualityPicker()
             ext?.let { ExtensionSectionSettings(it) }
             // Where downloads come from: the download-source extensions, in the order they are asked.
             if (com.music.spotui.extensions.Extensions.sources(app.myspoti.extensions.Action.DOWNLOAD_SOURCE).isNotEmpty()) Column(
@@ -353,6 +443,27 @@ fun SettingsScreen(navController: NavController) {
                 checked = com.music.spotui.data.preferences.LyricsOfflinePref.on,
                 onChecked = { com.music.spotui.data.preferences.LyricsOfflinePref.set(ctx, it) },
             )
+            // Songs as plain files in the phone's Download folder, visible in the file manager.
+            val publicDownloads = com.music.spotui.data.preferences.isPublicDownloads(ctx)
+            val allFilesGranted = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R &&
+                android.os.Environment.isExternalStorageManager()
+            OptionRow(
+                label = stringResource(R.string.settings_download_public_title),
+                detail = stringResource(if (publicDownloads && !allFilesGranted) R.string.settings_download_public_needs_access else R.string.settings_download_public_detail),
+                checked = publicDownloads,
+                onChecked = {
+                    com.music.spotui.data.preferences.setPublicDownloads(ctx, it)
+                    com.music.spotui.data.offline.OfflineStore.refreshPublicMode(ctx)
+                    // All files access exists only on Android 11+: on older phones the
+                    // toggle simply stays without effect (the store falls back to private).
+                    if (it && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R && !allFilesGranted) {
+                        ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                            data = android.net.Uri.fromParts("package", ctx.packageName, null)
+                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        })
+                    }
+                },
+            )
             // What the app keeps on the phone: the caches (emptied here) and the downloads.
             Section(R.string.settings_section_storage)
             StorageRows()
@@ -368,8 +479,8 @@ fun SettingsScreen(navController: NavController) {
                 onChecked = app.myspoti.power.EnergySettings::setBlackBackground,
             )
             OptionRow(
-                label = stringResource(R.string.lbl_song_videos),
-                detail = stringResource(if (energy.policy.saverEnabled) R.string.energy_saver_summary else R.string.lbl_song_videos_note),
+                label = stringResource(R.string.settings_item_canvas_title),
+                detail = stringResource(if (energy.policy.saverEnabled) R.string.energy_saver_summary else R.string.video_settings_canvas_subtitle),
                 checked = energy.canvasEnabled && !energy.policy.saverEnabled,
                 enabled = !energy.policy.saverEnabled,
                 onChecked = app.myspoti.power.EnergySettings::setCanvasEnabled,
@@ -400,6 +511,12 @@ fun SettingsScreen(navController: NavController) {
                 onChecked = { com.music.spotui.data.preferences.PlayerSourceLinePref.set(ctx, it) },
             )
             OptionRow(
+                label = stringResource(R.string.artwork_loop_title),
+                detail = stringResource(R.string.artwork_loop_detail),
+                checked = com.music.spotui.data.preferences.ArtworkLoopPref.on,
+                onChecked = { com.music.spotui.data.preferences.ArtworkLoopPref.set(ctx, it) },
+            )
+            OptionRow(
                 label = stringResource(R.string.settings_solid_nav_title),
                 detail = stringResource(R.string.settings_solid_nav_detail),
                 checked = com.music.spotui.data.preferences.SolidNavBar.on,
@@ -417,6 +534,18 @@ fun SettingsScreen(navController: NavController) {
                 checked = com.music.spotui.data.preferences.HideDjPref.on,
                 onChecked = { com.music.spotui.data.preferences.HideDjPref.set(ctx, it) },
             )
+            OptionRow(
+                label = stringResource(R.string.settings_hide_podcasts_title),
+                detail = stringResource(R.string.settings_hide_podcasts_detail),
+                checked = com.music.spotui.data.preferences.HidePodcastsPref.on,
+                onChecked = { com.music.spotui.data.preferences.HidePodcastsPref.set(ctx, it) },
+            )
+            OptionRow(
+                label = stringResource(R.string.settings_hide_audiobooks_title),
+                detail = stringResource(R.string.settings_hide_audiobooks_detail),
+                checked = com.music.spotui.data.preferences.HideAudiobooksPref.on,
+                onChecked = { com.music.spotui.data.preferences.HideAudiobooksPref.set(ctx, it) },
+            )
             // Material You: the wallpaper's accent (Android 12+), in place of the one picked below.
             if (com.music.spotui.data.preferences.DynamicColorPref.available) OptionRow(
                 label = stringResource(R.string.settings_dynamic_color_title),
@@ -431,7 +560,10 @@ fun SettingsScreen(navController: NavController) {
                 checked = com.music.spotui.data.preferences.AppFontPref.system,
                 onChecked = { com.music.spotui.data.preferences.AppFontPref.set(ctx, it) },
             )
+            com.music.spotui.ui.components.HeaderFontControls(AppText, AppMuted)
             LookRow()
+            WallpaperLink(onOpen = { sub = SUB_WALLPAPER })
+            ThemesLink(onOpen = { sub = SUB_THEMES })
             OrientationRow()
             LanguageRow()
             }
@@ -470,11 +602,23 @@ fun SettingsScreen(navController: NavController) {
                 checked = com.music.spotui.data.preferences.AutoUpdateCheckPref.on,
                 onChecked = { com.music.spotui.data.preferences.AutoUpdateCheckPref.set(ctx, it) },
             )
+            // The hidden Web Player stuck or crashed: rebuild it without leaving the app.
+            Column(
+                Modifier.fillMaxWidth().clickable {
+                    app.myspoti.host.android.MyspotiRuntime.host.reload()
+                    // Reported: nothing said the restart happened.
+                    android.widget.Toast.makeText(ctx, ctx.getString(R.string.restart_player_done), android.widget.Toast.LENGTH_SHORT).show()
+                }
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+            ) {
+                Text(stringResource(R.string.restart_player_title), color = AppText, fontSize = 16.sp)
+                Text(stringResource(R.string.restart_player_detail), color = AppMuted, fontSize = 12.sp)
+            }
             // The report a tester hands us. The engine's log is otherwise reachable only through
             // adb logcat, which the person reporting the bug cannot run.
             Column(
                 Modifier.fillMaxWidth().clickable {
-                    val file = runCatching { app.myspoti.host.android.Logbook.export(ctx) }.getOrNull()
+                    val file = runCatching { app.myspoti.host.android.DiagnosticReport.export(ctx) }.getOrNull()
                     if (file != null) shareDiagnosticReport(ctx, file)
                     else android.widget.Toast.makeText(ctx, ctx.getString(R.string.diagnostic_export_failed), android.widget.Toast.LENGTH_SHORT).show()
                 }.padding(horizontal = 20.dp, vertical = 10.dp),
@@ -484,8 +628,25 @@ fun SettingsScreen(navController: NavController) {
             }
             }
             if (tab == 6) {
-            // The account provider: where the library is read from (one at a time).
+            // The account provider: where the library is read from and extension plays are counted (one at a time),
+            // with the counting itself right under it.
             AccountProviderRows()
+            if (com.music.spotui.data.preferences.AccountProviderPref.id != app.myspoti.api.account.AccountProviders.NONE)
+                OptionRow(
+                    label = stringResource(R.string.settings_connect_mirror_title),
+                    detail = stringResource(R.string.settings_connect_mirror_detail),
+                    checked = com.music.spotui.data.preferences.ConnectMirrorPref.on,
+                    onChecked = { com.music.spotui.data.preferences.ConnectMirrorPref.set(ctx, it) },
+                )
+            Divider()
+            // The Spotify accounts kept on the phone: switch, add, remove; and signing this one out.
+            Section(R.string.accounts_title)
+            com.music.spotui.ui.components.AccountsList()
+            Text(
+                stringResource(R.string.connect_device_menu_logout), color = AppText, fontSize = 16.sp,
+                modifier = Modifier.fillMaxWidth().clickable { com.music.spotui.di.SessionActions.logout(com.music.spotui.di.Graph.app) }
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+            )
             Divider()
             // The setup and the session passed to or from another of the user's devices (a QR code, the same Wi-Fi).
             Section(R.string.pass_section)
@@ -534,7 +695,7 @@ private fun ExtensionSettingsRows(navController: NavController) {
 private fun SourcesBlock(action: app.myspoti.extensions.Action, navController: NavController) {
     val registry by com.music.spotui.extensions.Extensions.registry.collectAsStateWithLifecycle()
     val audio = action == app.myspoti.extensions.Action.AUDIO_SOURCE
-    if (remember(registry) { com.music.spotui.extensions.Extensions.sources(action).isEmpty() }) return
+    if (!audio && remember(registry, action) { com.music.spotui.extensions.Extensions.sources(action).isEmpty() }) return
     Section(if (audio) R.string.sources_audio_title else R.string.sources_download_title)
     SourceOrderList(action, withAccount = audio, look = SourceLook.Classic, onOpen = { navController.navigate(installedRoute(it)) })
     Text(stringResource(if (audio) R.string.sources_audio_footer else R.string.sources_download_footer), color = AppMuted, fontSize = 12.sp,
@@ -611,6 +772,8 @@ private fun AccentRow(look: com.music.spotui.data.preferences.Look) {
  * crossfade. The default is 0: off, as before.
  */
 private const val SUB_TRANSITIONS = "transitions"
+private const val SUB_WALLPAPER = "wallpaper"
+private const val SUB_THEMES = "themes"
 private const val TAB_SOURCES = 1
 private const val TAB_LYRICS = 2
 private const val TAB_DOWNLOADS = 3
@@ -911,7 +1074,14 @@ private fun AccountProviderRows() {
                     color = if (selected) Color.Black else AppText, fontSize = 14.sp,
                     modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
                         .background(if (selected) com.music.spotui.ui.theme.AppAccent else tone(0xFF2A2A2A))
-                        .clickable { pref.set(ctx, id) }
+                        .clickable {
+                            pref.set(ctx, id)
+                            if (id == app.myspoti.api.account.AccountProviders.SPOTIFY &&
+                                !ctx.getSharedPreferences("myspoti_prefs", android.content.Context.MODE_PRIVATE).getBoolean("LoggedIn", false)
+                            ) {
+                                com.music.spotui.di.SessionActions.openSpotifyLogin(ctx)
+                            }
+                        }
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
@@ -973,7 +1143,7 @@ private fun LanguageRow() {
     androidx.compose.foundation.layout.Column(
         Modifier.fillMaxWidth().clickable { picking = true }.padding(horizontal = 20.dp, vertical = 10.dp),
     ) {
-        Text(stringResource(R.string.lbl_language), color = AppText, fontSize = 16.sp)
+        Text(stringResource(R.string.settings_item_app_language_title), color = AppText, fontSize = 16.sp)
         Text(label(current), color = AppMuted, fontSize = 12.sp)
     }
     if (picking) androidx.compose.material3.ModalBottomSheet(
@@ -982,7 +1152,7 @@ private fun LanguageRow() {
     ) {
         androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
             item {
-                Text(stringResource(R.string.lbl_language), color = AppText, fontSize = 18.sp,
+                Text(stringResource(R.string.settings_item_app_language_title), color = AppText, fontSize = 18.sp,
                     fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                 Text(stringResource(R.string.language_partial_note), color = AppMuted, fontSize = 12.sp,
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp))
@@ -1071,13 +1241,19 @@ internal fun cacheSizeLabel(mb: Int): String =
 
 /** Storage: the media cache's size (applied when the app starts again) and the caches' space, with a button that empties them. */
 @Composable
-private fun StorageRows() {
+internal fun StorageRows() {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val storage = com.music.spotui.data.AppStorage
     var refresh by remember { mutableStateOf(0) }
     var clearing by remember { mutableStateOf(false) }
     val usage by androidx.compose.runtime.produceState<com.music.spotui.data.AppStorage.Usage?>(null, refresh) { value = storage.usage(ctx) }
+    OptionRow(
+        label = stringResource(R.string.settings_storage_clear_on_start),
+        detail = stringResource(R.string.settings_storage_clear_on_start_detail),
+        checked = storage.clearMediaOnNewSession,
+        onChecked = storage::chooseClearMediaOnNewSession,
+    )
     androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
         Text(stringResource(R.string.settings_storage_media_cache), color = AppText, fontSize = 16.sp)
         val open = storage.mediaCacheMbOpen
@@ -1127,23 +1303,23 @@ private fun RemoveDownloadsRow() {
     androidx.compose.foundation.layout.Column(
         Modifier.fillMaxWidth().clickable { ask = true }.padding(horizontal = 20.dp, vertical = 10.dp),
     ) {
-        Text(stringResource(R.string.lbl_downloads_clear), color = AppText, fontSize = 16.sp)
+        Text(stringResource(R.string.settings_item_remove_downloads_title), color = AppText, fontSize = 16.sp)
         Text(stringResource(R.string.downloads_size, size), color = AppMuted, fontSize = 12.sp)
     }
     if (ask) androidx.compose.material3.AlertDialog(
         onDismissRequest = { ask = false },
         containerColor = tone(0xFF282828),
-        title = { Text(stringResource(R.string.lbl_downloads_clear_q), color = AppText) },
-        text = { Text(stringResource(R.string.lbl_download_remove_note), color = AppMuted) },
+        title = { Text(stringResource(R.string.settings_storage_remove_downloads_dialog_title), color = AppText) },
+        text = { Text(stringResource(R.string.playlist_entity_remove_download_dialog_description), color = AppMuted) },
         confirmButton = {
             androidx.compose.material3.TextButton(onClick = {
                 ask = false
                 com.music.spotui.data.offline.OfflineDownloader.removeAll()
-            }) { Text(stringResource(R.string.lbl_delete_confirm), color = com.music.spotui.ui.theme.AppAccent) }
+            }) { Text(stringResource(R.string.playlist_entity_remove_download_dialog_positive_button), color = com.music.spotui.ui.theme.AppAccent) }
         },
         dismissButton = {
             androidx.compose.material3.TextButton(onClick = { ask = false }) {
-                Text(stringResource(R.string.lbl_cancel), color = AppText)
+                Text(stringResource(R.string.add_to_playlist_button_cancel), color = AppText)
             }
         },
     )
@@ -1214,7 +1390,7 @@ private fun AboutRow() {
 internal fun shareDiagnosticReport(context: android.content.Context, file: java.io.File) {
     val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(android.content.Intent.EXTRA_SUBJECT, "Myspoti diagnostic report")
+        putExtra(android.content.Intent.EXTRA_SUBJECT, "Revera diagnostic report")
     }
     val uri = runCatching {
         androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
@@ -1224,7 +1400,7 @@ internal fun shareDiagnosticReport(context: android.content.Context, file: java.
         send.putExtra(android.content.Intent.EXTRA_STREAM, uri)
         send.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
     } else {
-        send.putExtra(android.content.Intent.EXTRA_TEXT, "Myspoti diagnostic report: ${file.absolutePath}")
+        send.putExtra(android.content.Intent.EXTRA_TEXT, "Revera diagnostic report: ${file.absolutePath}")
     }
     context.startActivity(android.content.Intent.createChooser(send, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
 }
