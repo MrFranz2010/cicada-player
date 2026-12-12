@@ -162,11 +162,7 @@ fun LibraryScreen(navController: NavController) {
                 .fillMaxWidth()
                 .padding(16.dp, 12.dp, 16.dp, 8.dp)
         ) {
-            Text(
-                text = stringResource(R.string.lbl_tab_library),
-                fontWeight = FontWeight.Bold,
-                color = AppText,
-                fontSize = 22.sp,
+            androidx.compose.foundation.layout.Column(
                 // The title itself scrolls the list to its top in the official app
                 // ("Appuyez pour faire défiler jusqu'en haut de la liste").
                 modifier = Modifier
@@ -175,7 +171,15 @@ fun LibraryScreen(navController: NavController) {
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                     ) { com.music.spotui.ui.navigation.TabReselect.emit(Routes.Library.route) },
-            )
+            ) {
+                com.music.spotui.ui.theme.CicadaEyebrow(text = "Collection / Local archive", size = 9)
+                androidx.compose.foundation.layout.Spacer(Modifier.size(2.dp))
+                com.music.spotui.ui.theme.CicadaHeading(
+                    text = stringResource(R.string.lbl_tab_library),
+                    size = 30,
+                    maxLines = 1,
+                )
+            }
             var creating by remember { mutableStateOf(false) }
             if (creating) LibraryCreateSheet(navController, onDismiss = { creating = false }, onLibraryChanged = { libraryViewModel.load() })
             Icon(
@@ -396,17 +400,10 @@ private fun LibraryChipRow(chosen: com.music.spotui.data.local.LibraryChip, onTa
             .padding(16.dp, 0.dp, 16.dp, 6.dp),
     ) {
         for ((chip, label) in chips) {
-            val on = chip == chosen
-            Text(
-                stringResource(label),
-                color = if (on) Color.Black else AppText,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(if (on) com.music.spotui.ui.theme.AppAccent else tone(0xFF2A2A2A))
-                    .clickable { onTap(chip) }
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
+            com.music.spotui.ui.theme.CicadaChip(
+                label = stringResource(label),
+                selected = chip == chosen,
+                onClick = { onTap(chip) },
             )
         }
     }

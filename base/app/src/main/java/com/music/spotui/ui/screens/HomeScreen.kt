@@ -329,16 +329,8 @@ private val JoinedEnd = RoundedCornerShape(topStartPercent = 15, bottomStartPerc
 
 @Composable
 private fun HomePill(label: String, selected: Boolean = false, shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(50), onClick: () -> Unit) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .clip(shape)
-            .background(if (selected) com.music.spotui.ui.theme.AppAccent else tone(0xFF2A2A2A))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-    ) {
-        Text(text = label, color = if (selected) Color.Black else AppText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-    }
+    // CICADA chips: square-cornered slabs with a hard shadow, cream when chosen.
+    com.music.spotui.ui.theme.CicadaChip(label = label, selected = selected, onClick = onClick)
 }
 
 @OptIn(ExperimentalGlideComposeApi::class)
@@ -403,10 +395,12 @@ private fun uniqueKeys(raw: List<String>): List<String> {
 
 @Composable
 private fun HomeFeedSection(navController: NavController, section: HomeSection) {
+    // CICADA: section headings are uppercase display type, tight and heavy.
     Text(
-        text = section.title,
+        text = section.title.uppercase(),
         color = AppText,
         fontSize = 21.sp,
+        letterSpacing = (-0.6).sp,
         fontWeight = FontWeight.Bold,
         maxLines = 2,
         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,

@@ -25,7 +25,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Myspoti"
+rootProject.name = "Cicada"
 include(":app")
 include(":api")
 include(":catalog")

@@ -829,7 +829,16 @@ fun SearchTopBar() {
             .fillMaxWidth()
             .padding(16.dp)
     ) {
-        Text(text = stringResource(R.string.lbl_tab_search), color = AppText, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        androidx.compose.foundation.layout.Column {
+            com.music.spotui.ui.theme.CicadaEyebrow(text = "Catalogue / One query", size = 9)
+            Text(
+                text = stringResource(R.string.lbl_tab_search).uppercase(),
+                color = AppText,
+                fontSize = 28.sp,
+                letterSpacing = (-1.2).sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
     }
 
 }

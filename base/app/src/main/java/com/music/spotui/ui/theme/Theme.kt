@@ -15,43 +15,43 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 
 /**
- * Spotify's dark palette, so the Material components that read the scheme (switches,
- * sliders, dialogs, spinners, text fields, menus) look like the official app: accent
- * green on black, #121212 background, #1F1F1F/#282828 raised surfaces, #B3B3B3
- * secondary text, and no tonal tint on elevated surfaces.
+ * CICADA's palette, so the Material components that read the scheme (switches,
+ * sliders, dialogs, spinners, text fields, menus) belong to the terminal: signal
+ * orange on near-black, cream for inverted surfaces, one-pixel greys as outlines,
+ * and no tonal tint on elevated surfaces.
  */
 private fun spotifyColorScheme(accent: Color) = darkColorScheme(
     primary = accent,
-    onPrimary = Color.Black,
+    onPrimary = Cicada.OnPaper,
     primaryContainer = accent,
-    onPrimaryContainer = Color.Black,
-    secondary = Color.White,
-    onSecondary = Color.Black,
-    secondaryContainer = Color(0xFF2A2A2A),
-    onSecondaryContainer = Color.White,
-    tertiary = accent,
-    onTertiary = Color.Black,
+    onPrimaryContainer = Cicada.OnPaper,
+    secondary = Cicada.Paper,
+    onSecondary = Cicada.OnPaper,
+    secondaryContainer = Cicada.Paper,
+    onSecondaryContainer = Cicada.OnPaper,
+    tertiary = Cicada.Muted,
+    onTertiary = Cicada.Text,
     background = AppBackground,
-    onBackground = Color.White,
+    onBackground = Cicada.Text,
     surface = AppBackground,
-    onSurface = Color.White,
-    surfaceVariant = Color(0xFF2A2A2A),
-    onSurfaceVariant = Color(0xFFB3B3B3),
+    onSurface = Cicada.Text,
+    surfaceVariant = Cicada.Surf,
+    onSurfaceVariant = Cicada.Muted,
     surfaceTint = Color.Transparent,
-    surfaceDim = AppBackground,
-    surfaceBright = Color(0xFF2A2A2A),
-    surfaceContainerLowest = AppBackground,
-    surfaceContainerLow = Color(0xFF181818),
-    surfaceContainer = Color(0xFF1F1F1F),
-    surfaceContainerHigh = Color(0xFF282828),
-    surfaceContainerHighest = Color(0xFF3E3E3E),
-    inverseSurface = Color.White,
-    inverseOnSurface = Color.Black,
+    surfaceDim = Cicada.Bg,
+    surfaceBright = Cicada.Surf2,
+    surfaceContainerLowest = Cicada.Bg,
+    surfaceContainerLow = Cicada.Surf,
+    surfaceContainer = Cicada.Surf,
+    surfaceContainerHigh = Cicada.Surf2,
+    surfaceContainerHighest = Cicada.Line,
+    inverseSurface = Cicada.Paper,
+    inverseOnSurface = Cicada.OnPaper,
     inversePrimary = accent,
-    outline = Color(0xFF727272),
-    outlineVariant = Color(0xFF3E3E3E),
-    error = Color(0xFFF3727F),
-    onError = Color.Black,
+    outline = Cicada.LineHi,
+    outlineVariant = Cicada.Line,
+    error = Color(0xFFFF6B6B),
+    onError = Cicada.OnPaper,
     scrim = Color.Black,
 )
 
@@ -106,7 +106,7 @@ fun SpotuiTheme(
             androidx.compose.material3.ProvideTextStyle(
                 value = androidx.compose.material3.LocalTextStyle.current.copy(
                     fontFamily = Montserrat,
-                    letterSpacing = (-0.2).sp,
+                    letterSpacing = 0.sp,
                 ),
                 content = content,
             )

@@ -540,10 +540,15 @@ fun PlayerScreen(navController: NavController) {
                     else -> null
                 } ?: songCoverUri
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    // CICADA: the cover is the label at the centre of a record, the grooves
+                    // drawn on the page behind it.
+                    if (!immersive) com.music.spotui.ui.theme.CicadaVinylRings(
+                        modifier = Modifier.fillMaxWidth(0.94f).aspectRatio(1f),
+                    )
                     GlideImage(
                         modifier = (if (immersive) Modifier.fillMaxSize()
-                            // Normal layout keeps the inset, rounded cover.
-                            else Modifier.padding(horizontal = coverInset).aspectRatio(1f).clip(RoundedCornerShape(8.dp)))
+                            // Normal layout: a circular label on the record.
+                            else Modifier.fillMaxWidth(0.44f).aspectRatio(1f).clip(androidx.compose.foundation.shape.CircleShape))
                             .graphicsLayer {
                                 val shown = 1f - canvasProgress.value
                                 alpha = shown
@@ -558,7 +563,7 @@ fun PlayerScreen(navController: NavController) {
                     if (page == 1) com.music.spotui.ui.components.SongBlendCover(
                         blend,
                         (if (immersive) Modifier.fillMaxSize()
-                            else Modifier.padding(horizontal = coverInset).aspectRatio(1f).clip(RoundedCornerShape(8.dp)))
+                            else Modifier.fillMaxWidth(0.44f).aspectRatio(1f).clip(androidx.compose.foundation.shape.CircleShape))
                             .graphicsLayer { alpha = 1f - canvasProgress.value }
                             .mixBeat(mixPulse),
                     )
@@ -967,20 +972,24 @@ fun PlayerTopBar(
                     indication = null,
                 ) { route?.let { navController.navigate(it) } },
         ) {
+            // CICADA voice: a monospace eyebrow over the context the song plays from.
             Text(
-                text = line1,
-                color = Color.White,
-                fontSize = 12.sp,
-                lineHeight = 15.sp,
+                text = "PLAYER OBJECT",
+                color = com.music.spotui.ui.theme.Cicada.Text,
+                fontFamily = com.music.spotui.ui.theme.AppMono,
+                fontSize = 10.sp,
+                lineHeight = 13.sp,
+                letterSpacing = 2.4.sp,
                 maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
-            if (line2.isNotBlank()) Text(
-                text = line2,
-                color = Color.White,
-                fontSize = 14.sp,
-                lineHeight = 18.sp,
-                fontWeight = FontWeight.Bold,
+            Text(
+                text = listOf(line1, line2).filter { it.isNotBlank() }.joinToString(" · ").uppercase(),
+                color = com.music.spotui.ui.theme.Cicada.Muted,
+                fontFamily = com.music.spotui.ui.theme.AppMono,
+                fontSize = 8.sp,
+                lineHeight = 11.sp,
+                letterSpacing = 1.1.sp,
                 maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.titleMarquee(iterations = 3),
@@ -1360,13 +1369,13 @@ fun PlayerFull(
                     }
                 }
                 .clip(CircleShape)
-                .background(Color.White)
+                .background(com.music.spotui.ui.theme.Cicada.Paper)
             ,
             contentAlignment = Alignment.Center
         ) {
             com.music.spotui.ui.components.PlayPauseIcon(
                 modifier = Modifier.size(36.dp),
-                tint = Color.Black,
+                tint = com.music.spotui.ui.theme.Cicada.OnPaper,
                 playing = songPlayingState,
                 contentDescription = stringResource(if (songPlayingState) R.string.notif_action_pause else R.string.notif_action_play))
         }

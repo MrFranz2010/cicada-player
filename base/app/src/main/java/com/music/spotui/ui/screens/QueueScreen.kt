@@ -89,7 +89,16 @@ fun QueueScreen(navController: NavController) {
                     ) { navController.navigateUp() }
             )
             Spacer(modifier = Modifier.width(12.dp))
-            Text(stringResource(R.string.lbl_queue), color = AppText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            androidx.compose.foundation.layout.Column {
+                com.music.spotui.ui.theme.CicadaEyebrow(text = "Sequence / Up next", size = 8)
+                Text(
+                    text = stringResource(R.string.lbl_queue).uppercase(),
+                    color = AppText,
+                    fontSize = 18.sp,
+                    letterSpacing = (-0.4).sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
         }
 
         LazyColumn(

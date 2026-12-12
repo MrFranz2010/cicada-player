@@ -1,6 +1,7 @@
 package com.music.spotui.ui.components
 
 import com.music.spotui.ui.theme.tone
+import com.music.spotui.ui.theme.cicadaSlab
 import com.music.spotui.ui.theme.AppText
 
 import androidx.compose.ui.res.stringResource
@@ -269,9 +270,13 @@ fun MiniPlayer() {
             // Where the full player rises from and sinks back to.
             .onGloballyPositioned { com.music.spotui.ui.navigation.PlayerSheet.miniTop = it.boundsInWindow().top }
             .padding(horizontal = 8.dp)
-            .clip(RoundedCornerShape(8.dp))
-            // Drawn: the colour follows a crossfade frame by frame without recomposing the card.
-            .drawBehind { drawRect(blend?.let { androidx.compose.ui.graphics.lerp(outgoingTint, animatedTint, it.progress()) } ?: animatedTint) }
+            // CICADA: a bordered slab with a hard shadow, not a cover-tinted capsule.
+            .cicadaSlab(
+                radius = 6.dp,
+                fill = com.music.spotui.ui.theme.Cicada.ButtonBg,
+                border = com.music.spotui.ui.theme.Cicada.ButtonBorder,
+                shadow = 2.dp,
+            )
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -300,7 +305,7 @@ fun MiniPlayer() {
                     label = "miniSong",
                 ) { m ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(4.dp))) {
+                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(4.dp)).background(com.music.spotui.ui.theme.Cicada.Surf2)) {
                         GlideImage(
                             modifier = Modifier.size(40.dp),
                             model = m.cover,
@@ -317,14 +322,15 @@ fun MiniPlayer() {
                         .graphicsLayer { alpha = if (page == 1) blend?.wordsAlpha() ?: 1f else 1f }) {
                         if (remote == null) {
                             Text(
-                                text = if (adPlaying) stringResource(R.string.ad_now) else (m.title), color = Color.White, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                text = if (adPlaying) stringResource(R.string.ad_now) else (m.title), color = com.music.spotui.ui.theme.Cicada.Text, fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                 // Once per song then rests: the mini player is always on screen.
                                 modifier = Modifier.titleMarquee(iterations = 1),
                             )
                             if (!adPlaying) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                                 // The artist yields the width: the output's name stays whole.
                                 Text(
-                                    text = m.singer, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, lineHeight = 15.sp,
+                                    text = m.singer.uppercase(), color = com.music.spotui.ui.theme.Cicada.Muted, fontSize = 9.sp, lineHeight = 12.sp,
+                                    fontFamily = com.music.spotui.ui.theme.AppMono, letterSpacing = 0.8.sp,
                                     maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false).titleMarquee(iterations = 1),
                                 )
@@ -407,7 +413,7 @@ fun MiniPlayer() {
                     
             )
         }
-        // Thin progress line at the bottom of the card.
+        // Thin signal-orange progress line at the bottom of the card.
         // Drawn every frame from the engine clock: smooth at the display refresh rate.
         androidx.compose.foundation.Canvas(
             modifier = Modifier
@@ -422,8 +428,8 @@ fun MiniPlayer() {
             val o = blend?.takeIf { it.outgoingWords }
             val dur = (o?.song?.durationMs ?: SongPlayer.getDuration()).toFloat()
             val p = if (dur > 0f) ((o?.positionMs() ?: SongPlayer.getCurrentPosition()) / dur).coerceIn(0f, 1f) else 0f
-            drawRect(Color.White.copy(alpha = 0.25f))
-            drawRect(Color.White, size = size.copy(width = size.width * p))
+            drawRect(com.music.spotui.ui.theme.Cicada.LineSoft)
+            drawRect(com.music.spotui.ui.theme.AppAccent, size = size.copy(width = size.width * p))
         }
     }
 }

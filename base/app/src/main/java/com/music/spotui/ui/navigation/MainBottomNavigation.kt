@@ -2,6 +2,7 @@ package com.music.spotui.ui.navigation
 
 import com.music.spotui.ui.theme.AppText
 import com.music.spotui.ui.theme.AppMuted
+import com.music.spotui.ui.theme.cicadaSlab
 import com.music.spotui.ui.theme.AppShade
 
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -138,14 +139,15 @@ fun MainBottomNavigation(navController: NavHostController) {
                     val tabs = rememberTabNavigation(navController)
                     // Large windows and a phone on its side: the tabs are in the rail at the side (MainNavigationRail).
                     if (!com.music.spotui.ui.components.windowSize().navigationRail) {
-                    // Official bar proportions: a 58 dp strip (the gesture inset is added by
-                    // navigationBarsPadding above), equal shares edge to edge, so the
-                    // tabs spread over the full width instead of clustering in the middle.
+                    // CICADA bar: three bordered slabs with a hard shadow, equal shares, the
+                    // chosen tab inverted to cream paper.
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(horizontal = 8.dp)
                             .height(NavBarHeight),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         TabItems.forEach { item ->
                             NavBarTab(
@@ -251,8 +253,8 @@ fun MainNavigationRail(navController: NavHostController) {
     }
 }
 
-// Official app metrics. Material3's NavigationBarItem measures its icon slot at a
-// fixed 24 dp, so a 28 dp Icon there was clipped back down: the bar is drawn by hand.
+// CICADA metrics: a 58 dp strip holding three 52 dp slabs, so the icons and the
+// monospace labels have room inside the border.
 private val NavBarHeight = 58.dp
 private val NavIconSize = 28.dp
 
@@ -267,13 +269,19 @@ private fun RowScope.NavBarTab(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    // Spotify's idle grey, lighter than Color.Gray which read as "disabled".
-    val tint = if (selected) AppText else AppMuted
+    // CICADA: the tab is a slab. Chosen, it is cream paper with dark ink and no shadow
+    // (pressed down); the others are dark with the signal border on the icons.
+    val ink = if (selected) com.music.spotui.ui.theme.Cicada.OnPaper else AppText
     Box(
         modifier = Modifier
             .weight(1f)
-            .fillMaxHeight()
-            // No ripple: the bar is a plain strip of tabs, and the tint is the feedback.
+            .padding(vertical = 3.dp)
+            .cicadaSlab(
+                radius = 6.dp,
+                fill = if (selected) com.music.spotui.ui.theme.Cicada.Paper else com.music.spotui.ui.theme.Cicada.ButtonBg,
+                border = if (selected) com.music.spotui.ui.theme.Cicada.Paper else com.music.spotui.ui.theme.Cicada.ButtonBorder,
+                shadow = if (selected) 0.dp else 2.dp,
+            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -290,20 +298,21 @@ private fun RowScope.NavBarTab(
                 painter = painterResource(id = iconRes),
                 // The label right below already names the tab for TalkBack.
                 contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(NavIconSize),
+                tint = ink,
+                modifier = Modifier.size(NavIconSize - 4.dp),
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(3.dp))
             Text(
-                text = label,
-                color = tint,
-                fontSize = 11.sp,
-                lineHeight = 12.sp,
+                text = label.uppercase(),
+                color = ink,
+                fontFamily = com.music.spotui.ui.theme.AppMono,
+                fontSize = 9.sp,
+                lineHeight = 11.sp,
                 fontWeight = FontWeight.Medium,
-                letterSpacing = 0.2.sp,
+                letterSpacing = 1.1.sp,
                 maxLines = 1,
                 // Four tabs: a long label (Bibliothèque, with large text) shrinks a little instead of being cut.
-                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.sp, stepSize = 0.5.sp),
+                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = 9.sp, stepSize = 0.5.sp),
             )
         }
     }
