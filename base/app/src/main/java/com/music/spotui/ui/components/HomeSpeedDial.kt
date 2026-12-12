@@ -63,8 +63,14 @@ fun HomeSpeedDial(section: HomeSection, textColor: Color, onClick: (HomeItem) ->
                             repeat(3) { col ->
                                 val item = pages[page].getOrNull(row * 3 + col)
                                 if (item == null) Spacer(Modifier.weight(1f).aspectRatio(1f))
-                                else Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(12.dp))
-                                    .background(Color.DarkGray).clickable { onClick(item) }) {
+                                else Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(2.dp))
+                                    .background(com.music.spotui.ui.theme.Cicada.ButtonBg).clickable { onClick(item) }) {
+                                    // CICADA: the shelf of objects shows through while a cover loads.
+                                    com.music.spotui.ui.theme.CicadaObjectArt(
+                                        kind = com.music.spotui.ui.theme.cicadaObjectFor(page * 9 + row * 3 + col),
+                                        modifier = Modifier.fillMaxSize().padding(10.dp),
+                                        accent = com.music.spotui.ui.theme.Cicada.Palette[(page * 9 + row * 3 + col) % com.music.spotui.ui.theme.Cicada.Palette.size],
+                                    )
                                     GlideImage(model = item.imageUrl, contentDescription = null,
                                         contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                                     Box(Modifier.fillMaxWidth().height(52.dp).align(Alignment.BottomCenter)

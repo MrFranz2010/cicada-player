@@ -372,14 +372,19 @@ private fun HomeShortcutGrid(navController: NavController, items: List<HomeItem>
                             .background(Color(GridBackground.toArgb()))
                             ,
                     ) {
-                        GlideImage(
-                            modifier = Modifier.size(48.dp),
-                            contentScale = ContentScale.Crop,
-                            model = item.imageUrl,
-                            loading = placeholder(R.drawable.placeholder),
-                            failure = placeholder(R.drawable.placeholder),
-                            contentDescription = "",
-                        )
+                        // CICADA: the shelf's thumbnails are objects, not photos: a record, a
+                        // cassette and a floppy take turns along the row.
+                        val seed = item.name.hashCode() and 0x7fffffff
+                        Box(
+                            modifier = Modifier.size(48.dp).background(com.music.spotui.ui.theme.Cicada.Palette[seed % com.music.spotui.ui.theme.Cicada.Palette.size]),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            com.music.spotui.ui.theme.CicadaObjectArt(
+                                kind = com.music.spotui.ui.theme.cicadaObjectFor(seed / 7),
+                                modifier = Modifier.size(34.dp),
+                                accent = com.music.spotui.ui.theme.Cicada.Paper,
+                            )
+                        }
                         Text(
                             text = item.name,
                             color = AppText,

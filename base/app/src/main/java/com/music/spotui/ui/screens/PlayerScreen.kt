@@ -581,10 +581,11 @@ fun PlayerScreen(navController: NavController) {
                     else -> null
                 } ?: songCoverUri
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                    // CICADA: the cover is the label at the centre of a record, the grooves drawn
-                    // on the page behind it.
-                    if (!immersive) com.music.spotui.ui.theme.CicadaVinylRings(
-                        modifier = Modifier.fillMaxWidth().aspectRatio(1f).padding(40.dp),
+                    // CICADA: the cover is the label at the centre of a record. The record turns
+                    // while the song plays, and stops where it is when the song pauses.
+                    if (!immersive) com.music.spotui.ui.theme.CicadaSpinningVinyl(
+                        playing = songPlayingState && !adPlaying,
+                        modifier = Modifier.fillMaxWidth().aspectRatio(1f).padding(16.dp),
                     )
                     GlideImage(
                         modifier = (if (immersive) Modifier.fillMaxSize()
