@@ -103,6 +103,7 @@ import com.music.spotui.di.SongPlayer
 import com.music.spotui.ui.navigation.Routes
 import com.music.spotui.ui.navigation.albumRoute
 import com.music.spotui.ui.navigation.artistRoute
+import com.music.spotui.ui.theme.cicadaSlab
 import com.music.spotui.ui.theme.AppBackground
 import com.music.spotui.ui.viewmodel.PlayerViewModel
 import com.music.spotui.ui.viewmodel.confirmedTrackIdForDisplay
@@ -673,6 +674,16 @@ fun PlayerScreen(navController: NavController) {
                     Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp))
                 PlayerFull(songPlayingState, playerViewModel, context, shuffle, repeat, queueSongs, compact = shortWindow)
 
+                // CICADA: the three shortcut keys under the deck.
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CicadaActionKey("Open queue", Modifier.weight(1f)) { showQueue = true }
+                    CicadaActionKey("Lyrics", Modifier.weight(1f)) { showLyrics = true }
+                    CicadaActionKey("Full screen", Modifier.weight(1f)) { immersive = true }
+                }
+
                 PlayerConnectRow(
                     context = context,
                     title = songTitle,
@@ -946,20 +957,40 @@ fun PlayerTopBar(
             .fillMaxWidth()
             .padding(start = 9.dp, end = 8.dp, top = 2.5.dp, bottom = 2.5.dp)
     ) {
-        Icon(modifier = Modifier
-            .size(com.music.spotui.ui.components.MinTouch)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
+        // CICADA: the close key is a bordered box with an X, as on the deck.
+        val closeLabel = stringResource(R.string.a11y_close_player)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(40.dp)
+                .cicadaSlab(
+                    radius = 6.dp,
+                    fill = com.music.spotui.ui.theme.Cicada.ButtonBg,
+                    border = com.music.spotui.ui.theme.Cicada.ButtonBorder,
+                    shadow = 2.dp,
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {
+                    com.music.spotui.ui.navigation.PlayerSheet.close()
+                },
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(18.dp)
+                    .semantics { contentDescription = closeLabel },
             ) {
-                       com.music.spotui.ui.navigation.PlayerSheet.close()
+                Text(
+                    text = "\u00D7",
+                    color = com.music.spotui.ui.theme.Cicada.Text,
+                    fontFamily = com.music.spotui.ui.theme.AppMono,
+                    fontSize = 20.sp,
+                    lineHeight = 20.sp,
+                )
             }
-            .wrapContentSize()
-            .size(26.dp),
-            // Official chevron: wide and thin (the old drawable was a short, heavy one).
-            imageVector = PlayerIcons.chevronDown,
-            tint = Color.White,
-            contentDescription = stringResource(R.string.a11y_close_player))
+        }
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1251,9 +1282,10 @@ fun SpotifySeekBar(
         // Official: a hairline track and a small knob (the old one was thicker and bigger).
         val track = 2.dp.toPx()
         val f = fraction().coerceIn(0f, 1f)
-        drawLine(Color.White.copy(alpha = 0.3f), androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), track, androidx.compose.ui.graphics.StrokeCap.Round)
-        drawLine(Color.White, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width * f, y), track, androidx.compose.ui.graphics.StrokeCap.Round)
-        drawCircle(Color.White, radius = 5.dp.toPx(), center = androidx.compose.ui.geometry.Offset(size.width * f, y))
+        // CICADA: a heavy signal-orange bar with a cream knob on it.
+        drawLine(com.music.spotui.ui.theme.Cicada.Line, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), 8.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
+        drawLine(com.music.spotui.ui.theme.AppAccent, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width * f, y), 8.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
+        drawCircle(com.music.spotui.ui.theme.Cicada.Paper, radius = 8.dp.toPx(), center = androidx.compose.ui.geometry.Offset(size.width * f, y))
     }
 }
 
@@ -1271,78 +1303,64 @@ fun PlayerFull(
     val smartOn = SmartShuffle.on.value != null && SmartShuffle.on.value == SongPlayer.nowPlaying.value.contextUri
     val smartScope = androidx.compose.runtime.rememberCoroutineScope()
 
-
-
-
-    Row(verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceEvenly,
         modifier = Modifier
             .fillMaxWidth()
-            // Official spacing: the icons' centres sit 36dp from the edges, the row 57dp under
-            // the time labels and 74dp above the device row's centre (the row is 48 dp tall now).
-            // Each glyph answers in a 48 dp square (shuffle and repeat were 28 dp, previous and
-            // next 40): the side paddings give back the difference, the centres stay put.
-            .padding(start = 12.dp, end = 12.dp, top = if (compact) 8.dp else 18.dp, bottom = if (compact) 4.dp else 18.dp)
-            .height(64.dp)
+            .padding(start = 12.dp, end = 12.dp, top = if (compact) 8.dp else 18.dp, bottom = if (compact) 6.dp else 14.dp),
     ) {
-        Icon(
-            modifier = Modifier
-                .size(com.music.spotui.ui.components.MinTouch)
-                .pressable {
-                    // As in Spotify: off → shuffle → smart shuffle (playlists, Liked Songs) → off.
-                    val ctx = SongPlayer.nowPlaying.value.contextUri
-                    when {
-                        smartOn -> { SmartShuffle.on.value = null; playerViewModel.updateShuffleState(false) }
-                        shuffle && SmartShuffle.canPlay(ctx) -> {
-                            SmartShuffle.on.value = ctx
-                            android.widget.Toast.makeText(context, context.getString(R.string.smart_shuffle_on), android.widget.Toast.LENGTH_SHORT).show()
-                            smartScope.launch {
-                                if (!SmartShuffle.startFor(ctx)) {
-                                    SmartShuffle.on.value = null
-                                    android.widget.Toast.makeText(context, context.getString(R.string.page_load_failed), android.widget.Toast.LENGTH_SHORT).show()
-                                }
+        CicadaTransportButton(
+            onClick = {
+                // As in Spotify: off -> shuffle -> smart shuffle (playlists, Liked Songs) -> off.
+                val ctx = SongPlayer.nowPlaying.value.contextUri
+                when {
+                    smartOn -> { SmartShuffle.on.value = null; playerViewModel.updateShuffleState(false) }
+                    shuffle && SmartShuffle.canPlay(ctx) -> {
+                        SmartShuffle.on.value = ctx
+                        android.widget.Toast.makeText(context, context.getString(R.string.smart_shuffle_on), android.widget.Toast.LENGTH_SHORT).show()
+                        smartScope.launch {
+                            if (!SmartShuffle.startFor(ctx)) {
+                                SmartShuffle.on.value = null
+                                android.widget.Toast.makeText(context, context.getString(R.string.page_load_failed), android.widget.Toast.LENGTH_SHORT).show()
                             }
                         }
-                        else -> playerViewModel.updateShuffleState(!shuffle)
                     }
+                    else -> playerViewModel.updateShuffleState(!shuffle)
                 }
-                .wrapContentSize()
-                .size(28.dp)
-                .drawWithContent {
-                    drawContent()
-                    if (shuffle || smartOn) drawCircle(com.music.spotui.ui.theme.AppAccent, radius = 2.dp.toPx(),
-                        center = androidx.compose.ui.geometry.Offset(size.width / 2, size.height + 7.dp.toPx()))
-                }
-            ,
-            tint = if (shuffle || smartOn){
-                com.music.spotui.ui.theme.AppAccent
-            }
-            else{
-                Color.White
             },
-            // Smart shuffle has its own glyph (shuffle + sparkle), so it reads differently from plain shuffle.
-            painter = painterResource(id = if (smartOn) R.drawable.ic_shuffle_smart_active else R.drawable.ic_player_shuffle),
-            contentDescription = stringResource(when { smartOn -> R.string.notif_shuffle_disable_smart; shuffle -> R.string.notif_shuffle_disable; else -> R.string.notif_shuffle_enable }))
-        
-        Icon(
+            active = shuffle || smartOn,
+            description = stringResource(when { smartOn -> R.string.notif_shuffle_disable_smart; shuffle -> R.string.notif_shuffle_disable; else -> R.string.notif_shuffle_enable }),
+        ) {
+            Icon(
+                painter = painterResource(id = if (smartOn) R.drawable.ic_shuffle_smart_active else R.drawable.ic_player_shuffle),
+                contentDescription = null,
+                tint = if (shuffle || smartOn) com.music.spotui.ui.theme.AppAccent else com.music.spotui.ui.theme.Cicada.Text,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+
+        CicadaTransportButton(
+            onClick = {
+                // The queue itself is already in shuffled order when shuffle
+                // is on (reordered once at toggle) - never re-shuffle per tap.
+                playerViewModel.playPreviousSong(queueSongs, context)
+            },
+            description = stringResource(R.string.lbl_previous),
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_player_back),
+                contentDescription = null,
+                tint = com.music.spotui.ui.theme.Cicada.Text,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+
+        // The cream dial: the one raised key of the deck.
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(com.music.spotui.ui.components.MinTouch)
-                .pressable {
-                    // The queue itself is already in shuffled order when shuffle
-                    // is on (reordered once at toggle) — never re-shuffle per tap.
-                    playerViewModel.playPreviousSong(queueSongs, context)
-                }
-                .wrapContentSize()
-                .size(40.dp)
-            ,
-            tint = Color.White,
-            painter = painterResource(id = R.drawable.ic_player_back),
-            contentDescription = stringResource(R.string.lbl_previous))
-        androidx.compose.foundation.layout.Box(
-            modifier = Modifier
-                // requiredSize forces an exact 64×64 square even if the parent Column
-                // constrains height — .size() alone let it get squished into an ellipse.
-                .requiredSize(64.dp)  // never below 56dp
+                .requiredSize(64.dp)
                 .pressable(pressedScale = 0.92f) {
                     if (songPlayingState) {
                         SongPlayer.pause()
@@ -1369,52 +1387,99 @@ fun PlayerFull(
                     }
                 }
                 .clip(CircleShape)
-                .background(com.music.spotui.ui.theme.Cicada.Paper)
-            ,
-            contentAlignment = Alignment.Center
+                .background(com.music.spotui.ui.theme.Cicada.Paper),
         ) {
             com.music.spotui.ui.components.PlayPauseIcon(
-                modifier = Modifier.size(36.dp),
+                modifier = Modifier.size(34.dp),
                 tint = com.music.spotui.ui.theme.Cicada.OnPaper,
                 playing = songPlayingState,
                 contentDescription = stringResource(if (songPlayingState) R.string.notif_action_pause else R.string.notif_action_play))
         }
 
-        Icon(
-            modifier = Modifier
-                .size(com.music.spotui.ui.components.MinTouch)
-                .pressable {
+        CicadaTransportButton(
+            onClick = { playerViewModel.playNextSongs(queueSongs, context) },
+            description = stringResource(R.string.lbl_next),
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_player_skip),
+                contentDescription = null,
+                tint = com.music.spotui.ui.theme.Cicada.Text,
+                modifier = Modifier.size(20.dp),
+            )
+        }
 
-                    playerViewModel.playNextSongs(queueSongs, context)
-                }
-                .wrapContentSize()
-                .size(40.dp)
-            ,
-            tint = Color.White,
-            painter = painterResource(id = R.drawable.ic_player_skip),
-            contentDescription = stringResource(R.string.lbl_next))
-        Icon(
-            modifier = Modifier
-                .size(com.music.spotui.ui.components.MinTouch)
-                .pressable {
-                    SongPlayer.cycleRepeat()
-
-
-                }
-                .wrapContentSize()
-                .size(28.dp)
-            ,
-            tint = if (repeat){
-                com.music.spotui.ui.theme.AppAccent
-            }
-            else{
-                Color.White
-            },
-            // The official loop with one arrow (drawn here: the old drawable was the two-arrow one).
-            // Repeat once has the same loop with "1×" in it.
-            imageVector = when (SongPlayer.repeatMode.value) { 2 -> PlayerIcons.repeatOne; 3 -> com.music.spotui.ui.components.RepeatIcons.once; else -> PlayerIcons.repeat },
-            contentDescription = when (SongPlayer.repeatMode.value) { 1 -> stringResource(R.string.repeat_on); 2 -> stringResource(R.string.repeat_one); 3 -> stringResource(R.string.repeat_once); else -> stringResource(R.string.repeat_off) })
+        CicadaTransportButton(
+            onClick = { SongPlayer.cycleRepeat() },
+            active = repeat,
+            description = when (SongPlayer.repeatMode.value) { 1 -> stringResource(R.string.repeat_on); 2 -> stringResource(R.string.repeat_one); 3 -> stringResource(R.string.repeat_once); else -> stringResource(R.string.repeat_off) },
+        ) {
+            Icon(
+                imageVector = when (SongPlayer.repeatMode.value) { 2 -> PlayerIcons.repeatOne; 3 -> com.music.spotui.ui.components.RepeatIcons.once; else -> PlayerIcons.repeat },
+                contentDescription = null,
+                tint = if (repeat) com.music.spotui.ui.theme.AppAccent else com.music.spotui.ui.theme.Cicada.Text,
+                modifier = Modifier.size(18.dp),
+            )
+        }
     }
+}
+
+
+/** A wide Cicada key: cream label on a bordered slab, the deck's shortcuts. */
+@Composable
+private fun CicadaActionKey(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .height(46.dp)
+            .cicadaSlab(
+                radius = 6.dp,
+                fill = com.music.spotui.ui.theme.Cicada.ButtonBg,
+                border = com.music.spotui.ui.theme.Cicada.ButtonBorder,
+                shadow = 2.dp,
+            )
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
+    ) {
+        Text(
+            text = label.uppercase(),
+            color = com.music.spotui.ui.theme.Cicada.Text,
+            fontFamily = com.music.spotui.ui.theme.AppMono,
+            fontSize = 10.sp,
+            letterSpacing = 1.2.sp,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** One key of the Cicada transport: a bordered 48 dp slab, the accent border when on. */
+@Composable
+private fun CicadaTransportButton(
+    onClick: () -> Unit,
+    description: String,
+    active: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(48.dp)
+            .cicadaSlab(
+                radius = 6.dp,
+                fill = com.music.spotui.ui.theme.Cicada.ButtonBg,
+                border = if (active) com.music.spotui.ui.theme.AppAccent else com.music.spotui.ui.theme.Cicada.ButtonBorder,
+                shadow = 3.dp,
+            )
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClickLabel = description,
+                onClick = onClick,
+            ),
+    ) { content() }
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
