@@ -179,9 +179,9 @@ object UpdateChecker {
         val byName = (0 until assets.length()).map { assets.getJSONObject(it) }.associateBy { it.optString("name") }
         val abisHere = abis.filter { it in RELEASE_ABIS }
         // The full names a release built by collectApks carries, then the short ones the release
-        // workflow uploads: "cicada-arm64-v8a.apk", "cicada-armeabi-v7a.apk", "cicada.apk".
+        // workflow uploads: "cicada-arm64-v8a.apk", "cicada-armeabi-v7a.apk".
         val names = abisHere.map { "$named-${RELEASE_ABIS.getValue(it)}.apk" } +
-            abisHere.map { "$name-$it.apk" } + listOf("$name.apk")
+            abisHere.map { "$name-$it.apk" }
         return names.firstNotNullOfOrNull { byName[it] }?.optString("browser_download_url").orEmpty()
     }
 

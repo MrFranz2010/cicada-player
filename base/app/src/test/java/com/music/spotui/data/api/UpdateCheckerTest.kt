@@ -1,5 +1,6 @@
 package com.music.spotui.data.api
 
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -7,12 +8,15 @@ import org.junit.Test
 
 class UpdateCheckerTest {
     @Test fun forgejoApkUsesDirectHostAndRejectsForeignPaths() {
-        val direct = "https://dl.caruno.wtf:8443"
-        val path = "/carunodev/Revera/releases/download/v1.0.8/Revera-1.0.8-ARMv8.apk"
-        assertEquals(direct + path, UpdateChecker.directAsset("https://revera.caruno.wtf$path", "v1.0.8", direct))
-        assertEquals("", UpdateChecker.directAsset("https://example.org$path", "v1.0.8", direct))
-        assertEquals("", UpdateChecker.directAsset("https://revera.caruno.wtf$path", "v1.0.9", direct))
-        assertEquals("", UpdateChecker.directAsset("https://revera.caruno.wtf${path.replace("/Revera/", "/Other/")}", "v1.0.8", direct))
+        // Our release assets, read against this build's own project URL (GitHub today).
+        val direct = "https://dl.example.test"
+        val project = app.myspoti.engine.BuildConfig.PROJECT_URL.toHttpUrl()
+        val path = project.encodedPath + "/releases/download/v1.0.8/cicada-arm64-v8a.apk"
+        val asset = project.newBuilder().encodedPath(path).build().toString()
+        assertEquals(direct + path, UpdateChecker.directAsset(asset, "v1.0.8", direct))
+        assertEquals("", UpdateChecker.directAsset(project.newBuilder().host("example.org").encodedPath(path).build().toString(), "v1.0.8", direct))
+        assertEquals("", UpdateChecker.directAsset(asset, "v1.0.9", direct))
+        assertEquals("", UpdateChecker.directAsset(asset.replace(project.pathSegments.last(), "Other"), "v1.0.8", direct))
     }
     @Test fun numericHotfixIsNewerThanItsBase() {
         assertFalse(UpdateChecker.isNewer("1.0.4", "1.0.4-2"))
