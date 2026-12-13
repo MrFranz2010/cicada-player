@@ -118,7 +118,8 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
+            // One app id for every build, release included: a test build installs over the
+            // released app (and keeps its data) instead of adding a second Cicada icon.
             versionNameSuffix = "+${rootProject.extra["reveraGitCommit"]}"
             manifestPlaceholders["appLabel"] = if (automixLab) "Cicada Mix Lab" else "Cicada"
             manifestPlaceholders["cliEnabled"] = "true"

@@ -454,15 +454,19 @@ private fun HomeFeedCard(item: HomeItem, onClick: () -> Unit) {
             ,
     ) {
         Box {
-            GlideImage(
+            // CICADA: the card's window holds an object, not a photo: a record for a mix,
+            // a cassette for an album or a show, a card for an artist.
+            com.music.spotui.ui.theme.CicadaCover(
+                kind = when (item) {
+                    is HomeItem.Artist -> com.music.spotui.ui.theme.CicadaObjectKind.ARTIST
+                    is HomeItem.Show -> com.music.spotui.ui.theme.CicadaObjectKind.CASSETTE
+                    else -> com.music.spotui.ui.theme.CicadaObjectKind.VINYL
+                },
+                seed = item.name.hashCode(),
+                image = item.imageUrl,
                 modifier = Modifier
                     .size(150.dp)
-                    .clip(if (isArtist) CircleShape else RoundedCornerShape(8.dp)),
-                contentScale = ContentScale.Crop,
-                model = item.imageUrl,
-                loading = placeholder(R.drawable.placeholder),
-                failure = placeholder(R.drawable.placeholder),
-                contentDescription = "",
+                    .clip(if (isArtist) CircleShape else RoundedCornerShape(2.dp)),
             )
             if (item is HomeItem.Show && !item.isEpisode) {
                 com.music.spotui.ui.components.NewEpisodeDot(item.id, AppAccent, Modifier.align(Alignment.TopEnd).padding(8.dp))

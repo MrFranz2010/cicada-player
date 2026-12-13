@@ -313,15 +313,14 @@ private fun QueueRow(
             ) { onClick() }
             .padding(16.dp, 8.dp)
     ) {
-        GlideImage(
+        // CICADA: every queued track is a record.
+        com.music.spotui.ui.theme.CicadaCover(
+            kind = com.music.spotui.ui.theme.CicadaObjectKind.VINYL,
+            seed = song.title.hashCode(),
+            image = song.coverUri,
             modifier = Modifier
                 .size(48.dp)
                 .clip(RoundedCornerShape(4.dp)),
-            model = song.coverUri,
-            contentScale = ContentScale.Crop,
-            loading = placeholder(R.drawable.placeholder),
-            failure = placeholder(R.drawable.placeholder),
-            contentDescription = ""
         )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {

@@ -637,7 +637,18 @@ fun LibraryEntryCover(entry: LibraryEntry, modifier: Modifier) {
     }
     // Vector drawables are drawn directly (Glide left them blank).
     if (drawn != 0) androidx.compose.foundation.Image(painterResource(drawn), contentDescription = null, modifier = modifier)
-    else GlideImage(model = entry.coverUri, contentScale = ContentScale.Crop, contentDescription = "", modifier = modifier)
+    // CICADA: covers are objects. Albums are cassettes, playlists floppies, artists cards.
+    else com.music.spotui.ui.theme.CicadaCover(
+        kind = when {
+            entry.spotifyId.startsWith("spotify:album") -> com.music.spotui.ui.theme.CicadaObjectKind.CASSETTE
+            entry.spotifyId.startsWith("spotify:artist") -> com.music.spotui.ui.theme.CicadaObjectKind.ARTIST
+            entry.isPlaylist -> com.music.spotui.ui.theme.CicadaObjectKind.FLOPPY
+            else -> com.music.spotui.ui.theme.CicadaObjectKind.VINYL
+        },
+        seed = entry.name.hashCode(),
+        image = entry.coverUri,
+        modifier = modifier,
+    )
 }
 
 /** Library ids of the phone's own playlists (see LocalPlaylists). */

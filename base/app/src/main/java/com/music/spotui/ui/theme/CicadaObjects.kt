@@ -7,19 +7,33 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.dp
+import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
+import com.bumptech.glide.integration.compose.GlideImage
 
 /**
  * The objects of the Cicada look: a record, a cassette, a floppy. Each one is drawn on
  * a Canvas, so it scales from a 48 dp thumbnail to the player's disc without an image.
  */
-enum class CicadaObjectKind { VINYL, CASSETTE, FLOPPY }
+enum class CicadaObjectKind { VINYL, CASSETTE, FLOPPY, ARTIST }
 
 /** The object for an index, so a row of tiles mixes the three kinds the same way every time. */
 fun cicadaObjectFor(index: Int): CicadaObjectKind =
@@ -101,6 +115,22 @@ fun CicadaObjectArt(
                 }
                 drawLine(Cicada.Bg, Offset(left + w * 0.36f, reelY), Offset(left + w * 0.64f, reelY), side * 0.014f)
             }
+            CicadaObjectKind.ARTIST -> {
+                // An artist is a card with a face on it: a head and shoulders in the label colour.
+                val w = side * 0.68f
+                val h = w * 1.18f
+                val left = cx - w / 2f
+                val top = cy - h / 2f
+                drawRect(accent, Offset(left, top), Size(w, h))
+                drawRect(Cicada.Bg, Offset(left, top), Size(w, h), style = Stroke(width = side * 0.012f))
+                drawCircle(Cicada.Bg.copy(alpha = 0.8f), radius = w * 0.18f, center = Offset(cx, top + h * 0.34f))
+                drawOval(
+                    Cicada.Bg.copy(alpha = 0.8f),
+                    topLeft = Offset(left + w * 0.18f, top + h * 0.58f),
+                    size = Size(w * 0.64f, h * 0.32f),
+                )
+                drawLine(Cicada.Paper, Offset(left + w * 0.18f, top + h * 0.90f), Offset(left + w * 0.52f, top + h * 0.90f), side * 0.02f)
+            }
             CicadaObjectKind.FLOPPY -> {
                 val w = side * 0.80f
                 val left = cx - w / 2f
@@ -121,6 +151,68 @@ fun CicadaObjectArt(
             }
         }
     }
+}
+
+/**
+ * A cover in Cicada dress: the item's own object on a palette ground, with the item's real
+ * artwork printed on the object's label. Songs are records, albums cassettes, playlists
+ * floppies and artists portrait cards.
+ */
+@OptIn(ExperimentalGlideComposeApi::class)
+@Composable
+fun CicadaCover(
+    kind: CicadaObjectKind,
+    seed: Int,
+    modifier: Modifier = Modifier,
+    /** The artwork URL (or any Glide model) printed on the label; null keeps the drawn label. */
+    image: Any? = null,
+) {
+    val palm = Cicada.Palette[(seed and 0x7fffffff) % Cicada.Palette.size]
+    BoxWithConstraints(
+        modifier = modifier.background(palm),
+        contentAlignment = Alignment.Center,
+    ) {
+        val side = if (maxWidth < maxHeight) maxWidth else maxHeight
+        // The object's own box, as CicadaObjectArt sizes it.
+        val art = side * if (kind == CicadaObjectKind.VINYL) 0.94f else 0.76f
+        Box(modifier = Modifier.size(art), contentAlignment = Alignment.Center) {
+            // The drawn label stays under the picture: while the artwork loads, the object
+            // still reads as a record, a cassette or a floppy.
+            CicadaObjectArt(kind = kind, modifier = Modifier.fillMaxSize(), accent = Cicada.Paper)
+            val shown = image != null && !(image is String && image.isBlank())
+            if (shown) when (kind) {
+                // The disc's round label.
+                CicadaObjectKind.VINYL -> CicadaLabelImage(image, Modifier.size(art * 0.276f).clip(CircleShape))
+                // The cassette's paper window: 0.86 x 0.40 of the shell, a little above the middle.
+                CicadaObjectKind.CASSETTE -> CicadaLabelImage(
+                    image,
+                    Modifier.offset(y = -art * 0.1059f).size(width = art * 0.7912f, height = art * 0.2355f),
+                )
+                // The floppy's paper label, under the shutter.
+                CicadaObjectKind.FLOPPY -> CicadaLabelImage(
+                    image,
+                    Modifier.offset(y = art * 0.088f).size(width = art * 0.64f, height = art * 0.432f),
+                )
+                // The artist's whole portrait card.
+                CicadaObjectKind.ARTIST -> CicadaLabelImage(
+                    image,
+                    Modifier.size(width = art * 0.68f, height = art * 0.8024f),
+                )
+            }
+        }
+    }
+}
+
+/** The artwork printed on a label: cropped to fill it, the way a sleeve photo is cut. */
+@OptIn(ExperimentalGlideComposeApi::class)
+@Composable
+private fun CicadaLabelImage(model: Any?, modifier: Modifier) {
+    GlideImage(
+        model = model,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = modifier,
+    )
 }
 
 /**

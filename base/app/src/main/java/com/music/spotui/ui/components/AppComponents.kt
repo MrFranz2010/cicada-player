@@ -307,13 +307,12 @@ fun MiniPlayer() {
                 ) { m ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Box(Modifier.size(40.dp).clip(RoundedCornerShape(4.dp)).background(com.music.spotui.ui.theme.Cicada.Surf2)) {
-                        GlideImage(
+                        // CICADA: the mini player shows the record of what is playing.
+                        com.music.spotui.ui.theme.CicadaCover(
+                            kind = com.music.spotui.ui.theme.CicadaObjectKind.VINYL,
+                            seed = (m.title ?: "").hashCode(),
+                            image = m.cover,
                             modifier = Modifier.size(40.dp),
-                            model = m.cover,
-                            contentScale = ContentScale.Crop,
-                            failure = placeholder(R.drawable.placeholder),
-                            loading = placeholder(R.drawable.placeholder),
-                            contentDescription = ""
                         )
                         // The outgoing cover dissolving into this one, laid over it.
                         if (page == 1) SongBlendCover(blend, Modifier.size(40.dp))

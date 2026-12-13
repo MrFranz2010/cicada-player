@@ -490,15 +490,18 @@ fun RecentItemRow(
             
             .padding(16.dp, 8.dp),
     ) {
-        GlideImage(
+        com.music.spotui.ui.theme.CicadaCover(
+            kind = when (item.type) {
+                "album", "show" -> com.music.spotui.ui.theme.CicadaObjectKind.CASSETTE
+                "artist" -> com.music.spotui.ui.theme.CicadaObjectKind.ARTIST
+                "playlist" -> com.music.spotui.ui.theme.CicadaObjectKind.FLOPPY
+                else -> com.music.spotui.ui.theme.CicadaObjectKind.VINYL
+            },
+            seed = item.name.hashCode(),
+            image = item.image,
             modifier = Modifier
                 .size(48.dp)
-                .clip(RoundedCornerShape(if (item.type == "artist") 100.dp else 6.dp)),
-            model = item.image,
-            contentScale = ContentScale.Crop,
-            failure = placeholder(R.drawable.placeholder),
-            loading = placeholder(R.drawable.placeholder),
-            contentDescription = "",
+                .clip(RoundedCornerShape(if (item.type == "artist") 100.dp else 2.dp)),
         )
         Column(
             modifier = Modifier
@@ -566,16 +569,14 @@ fun SearchSongRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f).padding(end = 8.dp),
         ) {
-            GlideImage(
+            com.music.spotui.ui.theme.CicadaCover(
+                kind = com.music.spotui.ui.theme.CicadaObjectKind.VINYL,
+                seed = song.title.hashCode(),
+                image = song.coverUri,
                 modifier = Modifier
                     .padding(0.dp, 0.dp, 10.dp, 0.dp)
                     .size(48.dp)
-                    .clip(RoundedCornerShape(6.dp)),
-                model = song.coverUri,
-                contentScale = ContentScale.Crop,
-                failure = placeholder(R.drawable.placeholder),
-                loading = placeholder(R.drawable.placeholder),
-                contentDescription = "",
+                    .clip(RoundedCornerShape(2.dp)),
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = song.title, color = currentPlayingIndicatorColor, fontSize = 16.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -615,16 +616,14 @@ fun SearchShowRow(show: com.music.spotui.data.entity.PodcastModel, onClick: () -
             .padding(16.dp, 8.dp)
             ,
     ) {
-        GlideImage(
+        com.music.spotui.ui.theme.CicadaCover(
+            kind = com.music.spotui.ui.theme.CicadaObjectKind.CASSETTE,
+            seed = show.name.hashCode(),
+            image = show.coverUri,
             modifier = Modifier
                 .padding(0.dp, 0.dp, 10.dp, 0.dp)
                 .size(48.dp)
-                .clip(RoundedCornerShape(6.dp)),
-            model = show.coverUri,
-            contentScale = ContentScale.Crop,
-            failure = placeholder(R.drawable.placeholder),
-            loading = placeholder(R.drawable.placeholder),
-            contentDescription = "",
+                .clip(RoundedCornerShape(2.dp)),
         )
         Column {
             Text(text = show.name, color = AppText, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -646,16 +645,14 @@ fun SearchArtistRow(artist: com.music.spotui.data.entity.ArtistsModel, onClick: 
             .padding(16.dp, 8.dp)
             ,
     ) {
-        GlideImage(
+        com.music.spotui.ui.theme.CicadaCover(
+            kind = com.music.spotui.ui.theme.CicadaObjectKind.ARTIST,
+            seed = artist.name.hashCode(),
+            image = artist.coverUri,
             modifier = Modifier
                 .padding(0.dp, 0.dp, 10.dp, 0.dp)
                 .size(48.dp)
                 .clip(RoundedCornerShape(100.dp)),
-            model = artist.coverUri,
-            contentScale = ContentScale.Crop,
-            failure = placeholder(R.drawable.placeholder),
-            loading = placeholder(R.drawable.placeholder),
-            contentDescription = "",
         )
         Column {
             Text(text = artist.name, color = AppText, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -674,16 +671,14 @@ fun SearchAlbumRow(album: com.music.spotui.data.entity.AlbumsModel, onClick: () 
             .padding(16.dp, 8.dp)
             ,
     ) {
-        GlideImage(
+        com.music.spotui.ui.theme.CicadaCover(
+            kind = com.music.spotui.ui.theme.CicadaObjectKind.CASSETTE,
+            seed = album.name.hashCode(),
+            image = album.coverUri,
             modifier = Modifier
                 .padding(0.dp, 0.dp, 10.dp, 0.dp)
                 .size(48.dp)
-                .clip(RoundedCornerShape(6.dp)),
-            model = album.coverUri,
-            contentScale = ContentScale.Crop,
-            failure = placeholder(R.drawable.placeholder),
-            loading = placeholder(R.drawable.placeholder),
-            contentDescription = "",
+                .clip(RoundedCornerShape(2.dp)),
         )
         Column {
             Text(text = album.name, color = AppText, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -699,13 +694,11 @@ fun SearchPlaylistRow(playlist: com.music.spotui.data.entity.LibraryEntry, onCli
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.pressable(0.96f) { onClick() }.fillMaxWidth().padding(16.dp, 8.dp),
     ) {
-        GlideImage(
-            modifier = Modifier.padding(0.dp, 0.dp, 10.dp, 0.dp).size(48.dp).clip(RoundedCornerShape(6.dp)),
-            model = playlist.coverUri,
-            contentScale = ContentScale.Crop,
-            failure = placeholder(R.drawable.placeholder),
-            loading = placeholder(R.drawable.placeholder),
-            contentDescription = "",
+        com.music.spotui.ui.theme.CicadaCover(
+            kind = com.music.spotui.ui.theme.CicadaObjectKind.FLOPPY,
+            seed = playlist.name.hashCode(),
+            image = playlist.coverUri,
+            modifier = Modifier.padding(0.dp, 0.dp, 10.dp, 0.dp).size(48.dp).clip(RoundedCornerShape(2.dp)),
         )
         Column {
             Text(text = playlist.name, color = AppText, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
