@@ -30,8 +30,8 @@ val ABI_NAMES = mapOf("arm64-v8a" to "ARMv8", "armeabi-v7a" to "ARMv7")
  * so their update check, which installs only its own package, opens the release page for these
  * instead of trying an APK it cannot install over itself.
  */
-val APK_NAME = "Revera"
-val projectUrl = "https://revera.caruno.wtf/carunodev/Revera"
+val APK_NAME = "cicada"
+val projectUrl = "https://github.com/MrFranz2010/cicada-player"
 
 android {
     testOptions {
@@ -60,7 +60,7 @@ android {
         // CI release builds pass the tag's version (-PappVersionName / -PappVersionCode).
         versionCode = rootProject.extra["reveraVersionCode"] as Int
         versionName = version
-        buildConfigField("String", "UPDATE_BASE_URL", "\"${if (automixLab) "" else "https://dl.caruno.wtf:8443"}\"")
+        buildConfigField("String", "UPDATE_BASE_URL", "\"${if (automixLab) "" else "https://github.com/MrFranz2010/cicada-player"}\"")
         buildConfigField("String", "PROJECT_URL", "\"$projectUrl\"")
         buildConfigField("String", "APK_NAME", "\"$APK_NAME\"")
         val badgeServerUrl = (findProperty("badgeServerUrl") as String?) ?: System.getenv("MYSPOTI_BADGE_SERVER_URL") ?: "https://gta.caruno.wtf:8788"

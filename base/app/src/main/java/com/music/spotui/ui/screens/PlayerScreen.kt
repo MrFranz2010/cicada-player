@@ -1,5 +1,7 @@
 package com.music.spotui.ui.screens
 
+import androidx.compose.foundation.border
+
 import com.music.spotui.ui.components.artworkLoop
 
 import com.music.spotui.ui.components.mixBeat
@@ -733,6 +735,12 @@ fun PlayerScreen(navController: NavController) {
                     onStepAnim = classicStepAnim,
                 )
 
+                // CICADA: the row of the mockup, three flat keys under the transport.
+                PlayerActionsRow(
+                    onQueue = { showQueue = true },
+                    onLyrics = { if (!radioActive) showLyrics = true },
+                )
+
                 PlayerConnectRow(
                     context = context,
                     title = songTitle,
@@ -1458,7 +1466,7 @@ fun PlayerFull(
                         )
                     }
                 }
-                .clip(CircleShape)
+                // CICADA: a square cream key, not a circle (the theme has no round keys).
                 .background(com.music.spotui.ui.theme.Cicada.Paper)
             ,
             contentAlignment = Alignment.Center
@@ -1872,5 +1880,57 @@ private object PlayerIcons {
         moveTo(4.5f, 10f); horizontalLineTo(19.5f)
         moveTo(4.5f, 14.5f); horizontalLineTo(19.5f)
         moveTo(4.5f, 19f); horizontalLineTo(19.5f)
+    }
+}
+
+/**
+ * CICADA: the row of the player mockup, three flat keys under the transport: the queue, the
+ * lyrics and the full screen (the Immersive look).
+ */
+@Composable
+private fun PlayerActionsRow(
+    onQueue: () -> Unit,
+    onLyrics: () -> Unit,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val immersive = com.music.spotui.ui.navigation.isImmersive()
+    androidx.compose.foundation.layout.Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+    ) {
+        PlayerActionKey("OPEN QUEUE", onQueue, Modifier.weight(1f))
+        PlayerActionKey("LYRICS", onLyrics, Modifier.weight(1f))
+        PlayerActionKey(
+            if (immersive) "CLASSIC" else "FULL SCREEN",
+            {
+                com.music.spotui.data.preferences.LookPref.set(
+                    context,
+                    if (immersive) com.music.spotui.data.preferences.Look.CLASSIC
+                    else com.music.spotui.data.preferences.Look.IMMERSIVE,
+                )
+            },
+            Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun PlayerActionKey(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.layout.Box(
+        modifier = modifier
+            .height(38.dp)
+            .background(com.music.spotui.ui.theme.Cicada.ButtonBg)
+            .border(1.dp, com.music.spotui.ui.theme.Cicada.ButtonBorder)
+            .pressable { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.material3.Text(
+            text = label,
+            color = com.music.spotui.ui.theme.Cicada.Paper,
+            fontSize = 10.sp,
+            letterSpacing = 1.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
     }
 }

@@ -99,7 +99,10 @@ object UpdateChecker {
         // Both channels read the list: the repository also carries Myspoti's releases (2.x, whose
         // "latest" is one of them), never this app's.
         val bust = if (force) "&_=${System.currentTimeMillis()}" else ""
-        val url = "$repo/api/v1/repos/carunodev/Revera/releases?limit=20$bust"
+        // GitHub's own API for a GitHub repository; Forgejo's list endpoint for the old host.
+        val url = if (repo.contains("github.com"))
+            "${repo.trimEnd('/').replace("https://github.com", "https://api.github.com/repos")}/releases?per_page=20$bust"
+        else "$repo/api/v1/repos/carunodev/Revera/releases?limit=20$bust"
         val request = Request.Builder().url(url).header("Accept", "application/json")
             .apply { if (force) { header("Cache-Control", "no-cache, no-store, max-age=0"); header("Pragma", "no-cache") } }.build()
         http.newCall(request).execute().use { r ->
@@ -174,8 +177,12 @@ object UpdateChecker {
         val version = release.optString("tag_name").removePrefix("v")
         val named = "${if (beta) "$name-Beta" else name}-$version"
         val byName = (0 until assets.length()).map { assets.getJSONObject(it) }.associateBy { it.optString("name") }
-        return abis.filter { it in RELEASE_ABIS }.map { "$named-${RELEASE_ABIS.getValue(it)}.apk" }
-            .firstNotNullOfOrNull { byName[it] }?.optString("browser_download_url").orEmpty()
+        val abisHere = abis.filter { it in RELEASE_ABIS }
+        // The full names a release built by collectApks carries, then the short ones the release
+        // workflow uploads: "cicada-arm64-v8a.apk", "cicada-armeabi-v7a.apk", "cicada.apk".
+        val names = abisHere.map { "$named-${RELEASE_ABIS.getValue(it)}.apk" } +
+            abisHere.map { "$name-$it.apk" } + listOf("$name.apk")
+        return names.firstNotNullOfOrNull { byName[it] }?.optString("browser_download_url").orEmpty()
     }
 
     /** This phone's ABIs, most preferred first. */

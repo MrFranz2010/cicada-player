@@ -5,10 +5,8 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
@@ -21,9 +19,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * "Share as image": a 1080x1920 story card (blurred cover background, large cover, title,
- * artist, Myspoti wordmark) written to cache/shared/ and handed out through the FileProvider,
- * so Instagram / WhatsApp stories and the like can pick it up.
+ * "Share as image": a 1080x1920 story card in the Cicada look (cream ground, a black record
+ * with the cover on its label, the title in heavy type, the wordmark) written to cache/shared/
+ * and handed out through the FileProvider, so Instagram / WhatsApp stories can pick it up.
  */
 object ShareCard {
     private const val W = 1080
@@ -37,7 +35,7 @@ object ShareCard {
                 val card = render(title, artist, cover)
                 val dir = File(context.cacheDir, "shared").apply { mkdirs() }
                 dir.listFiles()?.forEach { it.delete() }
-                File(dir, "myspoti_card.png").also { f ->
+                File(dir, "cicada_card.png").also { f ->
                     f.outputStream().use { card.compress(Bitmap.CompressFormat.PNG, 100, it) }
                 }
             }.getOrNull()
@@ -67,53 +65,89 @@ object ShareCard {
         val c = Canvas(out)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-        // Background: the cover shrunk to a few pixels and stretched back is a cheap blur.
-        c.drawColor(Color.rgb(18, 18, 18))
-        if (cover != null) {
-            val tiny = Bitmap.createScaledBitmap(cover, 16, 16, true)
-            c.drawBitmap(tiny, null, RectF(-200f, -200f, W + 200f, H + 200f), paint)
-        }
-        paint.shader = LinearGradient(0f, 0f, 0f, H.toFloat(),
-            intArrayOf(Color.argb(120, 0, 0, 0), Color.argb(170, 0, 0, 0), Color.argb(230, 0, 0, 0)), null, Shader.TileMode.CLAMP)
-        c.drawRect(0f, 0f, W.toFloat(), H.toFloat(), paint)
-        paint.shader = null
+        val paper = Color.rgb(232, 229, 219)
+        val ink = Color.rgb(9, 10, 10)
+        val accent = Color.rgb(255, 76, 37)
 
-        // Cover: large, centred, rounded.
-        val side = 840f
-        val left = (W - side) / 2f
-        val top = 380f
-        val box = RectF(left, top, left + side, top + side)
+        // The cream ground, with the thin edge the theme uses on every slab.
+        c.drawColor(paper)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 4f
+        paint.color = Color.argb(60, 9, 10, 10)
+        c.drawRect(36f, 36f, W - 36f, H - 36f, paint)
+        paint.style = Paint.Style.FILL
+
+        // Masthead.
+        val mark = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ink; textSize = 56f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); letterSpacing = 0.04f
+        }
+        c.drawText("CICADA", 96f, 170f, mark)
+        val eyebrow = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(120, 9, 10, 10); textSize = 30f; letterSpacing = 0.18f
+        }
+        c.drawText("AUDIO OBJECT SYSTEM", 96f, 216f, eyebrow)
+
+        // The record: black disc, grooves, the cover as its label.
+        val cx = W / 2f
+        val cy = 940f
+        val r = 360f
+        paint.color = ink
+        c.drawCircle(cx, cy, r, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 2f
+        paint.color = Color.argb(46, 232, 229, 219)
+        for (i in 0 until 7) c.drawCircle(cx, cy, r * (0.44f + 0.075f * i), paint)
+        paint.style = Paint.Style.FILL
+
+        // The label: the artwork, cut round.
+        val label = 250f
         if (cover != null) {
-            val layer = c.saveLayer(box, null)
-            c.drawRoundRect(box, 36f, 36f, paint.apply { color = Color.BLACK })
-            paint.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_IN)
-            c.drawBitmap(cover, null, box, paint)
-            paint.xfermode = null
-            c.restoreToCount(layer)
+            c.save()
+            val clip = android.graphics.Path().apply { addCircle(cx, cy, label, android.graphics.Path.Direction.CW) }
+            c.clipPath(clip)
+            c.drawBitmap(cover, null, RectF(cx - label, cy - label, cx + label, cy + label), paint)
+            c.restore()
         } else {
-            paint.color = Color.rgb(40, 40, 40)
-            c.drawRoundRect(box, 36f, 36f, paint)
+            paint.color = paper
+            c.drawCircle(cx, cy, label, paint)
         }
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 3f
+        paint.color = Color.argb(70, 9, 10, 10)
+        c.drawCircle(cx, cy, label, paint)
+        paint.style = Paint.Style.FILL
+        paint.color = ink
+        c.drawCircle(cx, cy, 12f, paint)
 
-        // Title (up to two lines) and artist.
-        val textW = (W - 160)
+        // The mark that shows a record turned.
+        paint.color = paper
+        c.drawRect(cx + r * 0.8f, cy - 10f, cx + r * 0.95f, cy + 10f, paint)
+
+        // Title (up to two lines) and artist, over the paper.
+        val textW = W - 192
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE; textSize = 62f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            color = ink; textSize = 76f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val titleLayout = StaticLayout.Builder.obtain(title, 0, title.length, titlePaint, textW)
-            .setAlignment(Layout.Alignment.ALIGN_CENTER).setMaxLines(2).setEllipsize(TextUtils.TruncateAt.END).build()
-        c.save(); c.translate(80f, top + side + 80f); titleLayout.draw(c); c.restore()
-        val artistPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(200, 255, 255, 255); textSize = 46f }
-        val artistLayout = StaticLayout.Builder.obtain(artist, 0, artist.length, artistPaint, textW)
-            .setAlignment(Layout.Alignment.ALIGN_CENTER).setMaxLines(1).setEllipsize(TextUtils.TruncateAt.END).build()
-        c.save(); c.translate(80f, top + side + 80f + titleLayout.height + 24f); artistLayout.draw(c); c.restore()
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL).setMaxLines(2).setEllipsize(TextUtils.TruncateAt.END).build()
+        c.save(); c.translate(96f, 1400f); titleLayout.draw(c); c.restore()
 
-        // Wordmark.
-        val mark = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(170, 255, 255, 255); textSize = 40f; textAlign = Paint.Align.CENTER
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); letterSpacing = 0.12f
+        paint.color = accent
+        c.drawRect(96f, 1400f + titleLayout.height + 34f, 176f, 1400f + titleLayout.height + 42f, paint)
+
+        val artistPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(150, 9, 10, 10); textSize = 44f; letterSpacing = 0.06f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        c.drawText("Revera", W / 2f, H - 150f, mark)
+        val artistLayout = StaticLayout.Builder.obtain(artist, 0, artist.length, artistPaint, textW)
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL).setMaxLines(1).setEllipsize(TextUtils.TruncateAt.END).build()
+        c.save(); c.translate(96f, 1400f + titleLayout.height + 76f); artistLayout.draw(c); c.restore()
+
+        // Foot: where the card came from.
+        val foot = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(110, 9, 10, 10); textSize = 30f; letterSpacing = 0.16f
+        }
+        c.drawText("CICADA / AUDIO OBJECT SYSTEM / 03", 96f, H - 110f, foot)
         return out
     }
 }

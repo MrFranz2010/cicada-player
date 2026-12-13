@@ -65,14 +65,15 @@ fun HomeSpeedDial(section: HomeSection, textColor: Color, onClick: (HomeItem) ->
                                 if (item == null) Spacer(Modifier.weight(1f).aspectRatio(1f))
                                 else Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(2.dp))
                                     .background(com.music.spotui.ui.theme.Cicada.ButtonBg).clickable { onClick(item) }) {
-                                    // CICADA: the shelf of objects shows through while a cover loads.
-                                    com.music.spotui.ui.theme.CicadaObjectArt(
-                                        kind = com.music.spotui.ui.theme.cicadaObjectFor(page * 9 + row * 3 + col),
-                                        modifier = Modifier.fillMaxSize().padding(10.dp),
-                                        accent = com.music.spotui.ui.theme.Cicada.Palette[(page * 9 + row * 3 + col) % com.music.spotui.ui.theme.Cicada.Palette.size],
+                                    // CICADA: the shelf shows the object itself (a record, a
+                                    // cassette, a floppy), the item's artwork printed on it.
+                                    val tile = page * 9 + row * 3 + col
+                                    com.music.spotui.ui.theme.CicadaCover(
+                                        kind = com.music.spotui.ui.theme.cicadaObjectFor(tile),
+                                        seed = tile,
+                                        image = item.imageUrl,
+                                        modifier = Modifier.fillMaxSize(),
                                     )
-                                    GlideImage(model = item.imageUrl, contentDescription = null,
-                                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                                     Box(Modifier.fillMaxWidth().height(52.dp).align(Alignment.BottomCenter)
                                         .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))))
                                     Text(item.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,

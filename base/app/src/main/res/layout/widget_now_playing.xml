@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Home screen widget (4x1): cover, title and artist, previous / play-pause / next. -->
+<!-- Home screen widget (4x1), CICADA: cover, title, previous / play-pause / next. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
@@ -7,12 +7,12 @@
     android:background="@drawable/widget_background"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:padding="8dp">
+    android:padding="10dp">
 
     <ImageView
         android:id="@+id/widget_cover"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
+        android:layout_width="52dp"
+        android:layout_height="52dp"
         android:contentDescription="@null"
         android:scaleType="centerCrop"
         android:src="@mipmap/ic_launcher" />
@@ -20,7 +20,7 @@
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="10dp"
+        android:layout_marginStart="12dp"
         android:layout_weight="1"
         android:orientation="vertical">
 
@@ -31,7 +31,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text="@string/app_name"
-            android:textColor="#FFFFFF"
+            android:textColor="#E8E5DB"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -40,9 +40,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
+            android:letterSpacing="0.06"
             android:maxLines="1"
-            android:textColor="#B3B3B3"
-            android:textSize="12sp" />
+            android:textColor="#8A8A85"
+            android:textSize="11sp" />
     </LinearLayout>
 
     <ImageButton
@@ -51,7 +52,7 @@
         android:layout_height="40dp"
         android:background="@android:color/transparent"
         android:contentDescription="@string/widget_previous"
-        android:src="@drawable/msp_ic_previous" />
+        android:src="@drawable/widget_ic_prev" />
 
     <ImageButton
         android:id="@+id/widget_play"
@@ -59,7 +60,7 @@
         android:layout_height="44dp"
         android:background="@android:color/transparent"
         android:contentDescription="@string/widget_play_pause"
-        android:src="@drawable/msp_ic_play" />
+        android:src="@drawable/widget_ic_play" />
 
     <ImageButton
         android:id="@+id/widget_next"
@@ -67,5 +68,6 @@
         android:layout_height="40dp"
         android:background="@android:color/transparent"
         android:contentDescription="@string/widget_next"
-        android:src="@drawable/msp_ic_next" />
+        android:src="@drawable/widget_ic_next" />
+
 </LinearLayout>

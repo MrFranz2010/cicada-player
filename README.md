@@ -5,7 +5,9 @@ GPL-3.0). Funziona con Spotify o con YouTube Music.
 
 ## Download
 
-Prendi l'APK dalla [release più recente](https://github.com/MrFranz2010/cicada-player/releases/latest):
+Pagina con i tre APK e il codice QR: **<https://mrfranz2010.github.io/cicada-player/download.html>**
+
+Oppure prendi l'APK dalla [release più recente](https://github.com/MrFranz2010/cicada-player/releases/latest):
 
 | File | Quando |
 | --- | --- |

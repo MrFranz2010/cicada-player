@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CICADA — Scarica</title>
+<style>
+  :root { --bg:#090A0A; --paper:#E8E5DB; --accent:#FF4C25; --line:#2A2A2A; --muted:#8A8A85; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--paper);
+         font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  .wrap { max-width:720px; margin:0 auto; padding:40px 20px 80px; }
+  .eyebrow { color:var(--muted); font-size:12px; letter-spacing:3px; }
+  h1 { font-size:clamp(38px,9vw,64px); line-height:.95; margin:18px 0 8px;
+       text-transform:uppercase; letter-spacing:-1px; }
+  .sub { color:var(--muted); font-size:14px; margin-bottom:36px; }
+  .card { border:1px solid var(--line); padding:20px; margin-bottom:14px; display:flex;
+          align-items:center; justify-content:space-between; gap:16px; }
+  .card .name { font-weight:700; }
+  .card .note { color:var(--muted); font-size:12px; margin-top:4px; }
+  a.key { background:var(--paper); color:#090A0A; text-decoration:none; font-weight:700;
+          font-size:12px; letter-spacing:1px; padding:12px 18px; white-space:nowrap; }
+  a.key.accent { background:var(--accent); color:#090A0A; }
+  .qr { display:flex; gap:20px; align-items:center; border:1px solid var(--line);
+        padding:20px; margin-top:32px; }
+  .qr img { width:132px; height:132px; image-rendering:pixelated; background:var(--paper); padding:6px; }
+  .qr p { margin:0; font-size:10px; letter-spacing:2px; color:var(--muted); }
+  ol { color:var(--muted); font-size:14px; line-height:1.7; padding-left:20px; }
+  footer { color:var(--muted); font-size:11px; letter-spacing:2px; margin-top:48px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">AUDIO OBJECT SYSTEM / 03</div>
+  <h1>Scarica Cicada</h1>
+  <div class="sub">Le canzoni sono vinili. Gli album cassette. Le playlist floppy.</div>
+
+  <div class="card">
+    <div>
+      <div class="name">Cicada — universale</div>
+      <div class="note">Funziona su ogni telefono. Circa 90 MB.</div>
+    </div>
+    <a class="key accent" href="https://github.com/MrFranz2010/cicada-player/releases/latest/download/cicada.apk">SCARICA</a>
+  </div>
+
+  <div class="card">
+    <div>
+      <div class="name">Cicada — arm64-v8a</div>
+      <div class="note">Telefoni a 64 bit. Più leggero, circa 63 MB.</div>
+    </div>
+    <a class="key" href="https://github.com/MrFranz2010/cicada-player/releases/latest/download/cicada-arm64-v8a.apk">SCARICA</a>
+  </div>
+
+  <div class="card">
+    <div>
+      <div class="name">Cicada — armeabi-v7a</div>
+      <div class="note">Telefoni vecchi a 32 bit. Circa 51 MB.</div>
+    </div>
+    <a class="key" href="https://github.com/MrFranz2010/cicada-player/releases/latest/download/cicada-armeabi-v7a.apk">SCARICA</a>
+  </div>
+
+  <div class="qr">
+    <img src="qr.png" alt="Codice QR per questa pagina">
+    <div>
+      <p>INQUADRA PER APRIRE QUESTA PAGINA</p>
+      <p style="margin-top:10px">Poi tocca SCARICA.</p>
+    </div>
+  </div>
+
+  <ol>
+    <li>Apri il file scaricato.</li>
+    <li>Se Android lo chiede, consenti l'installazione da questa fonte.</li>
+    <li>La nuova versione sostituisce la vecchia e tiene i tuoi dati.</li>
+  </ol>
+
+  <footer>CICADA / MRFRANZ2010 / GITHUB</footer>
+</div>
+</body>
+</html>
