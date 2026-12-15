@@ -1,6 +1,6 @@
 # Cicada
 
-Un player musicale Android con il look di Cicada, basato su Revera (fork di Orpheon / Myspoti,
+Un player musicale Android con il look di Cicada, il tema è ispirato da il player Cicada il basato su Revera (fork di Orpheon / Myspoti,
 GPL-3.0). Funziona con Spotify o con YouTube Music.
 
 ## Download
