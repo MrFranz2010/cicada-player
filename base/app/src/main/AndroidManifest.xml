@@ -271,6 +271,17 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_now_playing_info" />
         </receiver>
+        <!-- Quick Settings tile: play / pause. -->
+        <service
+            android:name="com.music.spotui.widget.CicadaTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher_foreground"
+            android:label="@string/assistant_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
         <!-- The watch's app (same id and signature) asks for the account's session, playlists, songs and extensions. -->
         <service android:name="com.music.spotui.wear.WearLinkService" android:exported="true">
             <intent-filter>

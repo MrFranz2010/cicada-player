@@ -14,10 +14,17 @@ import com.music.spotui.data.entity.SearchResults
 import com.music.spotui.data.entity.SongsModel
 import com.music.spotui.di.Graph
 import com.music.spotui.di.SongPlayer
+import app.myspoti.host.android.MyspotiRuntime
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -200,6 +207,20 @@ object AssistantServer {
             if (req.method != "POST") throw IllegalArgumentException("usa POST /repeat con un corpo JSON")
             repeat(req.body)
         }
+        "/like" -> {
+            if (req.method != "POST") throw IllegalArgumentException("usa POST /like con un corpo JSON")
+            like(req.body)
+        }
+        "/add" -> {
+            if (req.method != "POST") throw IllegalArgumentException("usa POST /add con un corpo JSON")
+            addToPlaylist(req.body)
+        }
+        "/history" -> history(req.target.getQueryParameter("limit")?.toIntOrNull()?.coerceIn(1, 100) ?: 20)
+        "/stats" -> stats(req.target.getQueryParameter("days")?.toIntOrNull()?.coerceIn(1, 3650) ?: 30)
+        "/sleep" -> {
+            if (req.method != "POST") throw IllegalArgumentException("usa POST /sleep con un corpo JSON")
+            sleep(req.body)
+        }
         "/pause" -> control { SongPlayer.pause(by = "assistant") }
         "/resume" -> control { SongPlayer.play(by = "assistant") }
         "/next" -> control { SongPlayer.next(by = "assistant") }
@@ -217,11 +238,31 @@ object AssistantServer {
             put("context", np.contextUri)
             put("title", cs.title.value)
             put("artist", cs.singer.value)
+            put("album", cs.album.value)
             put("cover", cs.coverUri.value)
+            put("liked", cs.likeState.value)
+            put("contextName", SongPlayer.knownContextName(np.contextUri))
             put("positionMs", SongPlayer.getCurrentPosition())
             put("durationMs", SongPlayer.getDuration())
             put("shuffle", SongPlayer.isShuffleOn())
             put("repeat", repeatName(SongPlayer.repeatMode.value))
+            put("sleep", sleepJson())
+        }
+    }
+
+    private fun sleepJson(): JsonObject = buildJsonObject {
+        val ends = SongPlayer.sleepEndsAt.value
+        val tracks = sleepTracksLeft
+        if (tracks > 0) {
+            put("active", true)
+            put("mode", "tracks")
+            put("tracksLeft", tracks)
+        } else if (ends == null) {
+            put("active", false)
+        } else {
+            put("active", true)
+            put("mode", if (ends == -1L) "track" else "time")
+            if (ends > 0) put("remainingMs", (ends - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L))
         }
     }
 
@@ -362,6 +403,154 @@ object AssistantServer {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (SongPlayer.nowPlaying.value.contextUri != uri && System.currentTimeMillis() < deadline) {
             kotlinx.coroutines.delay(120)
+        }
+    }
+
+    private suspend fun like(body: String): JsonElement {
+        val data = parseBody(body)
+        fun field(name: String): String? = (data[name] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+        val on = (data["on"] as? JsonPrimitive)?.booleanOrNull
+        val askedUri = field("uri")
+        val current = Graph.currentSongState.likeState.value
+        val wanted = on ?: !current
+        val uri = when {
+            askedUri != null -> {
+                val id = if (askedUri.startsWith("spotify:track:")) askedUri.removePrefix("spotify:track:")
+                    else if (Regex("^[A-Za-z0-9]{10,32}$").matches(askedUri)) askedUri
+                    else throw IllegalArgumentException("uri non supportato: usa spotify:track:…")
+                "spotify:track:$id"
+            }
+            else -> "spotify:track:${SongPlayer.currentTrackId}"
+        }
+        if (uri == "spotify:track:") throw IllegalStateException("nessun brano in riproduzione")
+        runBlocking(Dispatchers.Main) {
+            if (askedUri == null) SongPlayer.setLiked(wanted) else SongPlayer.setTrackSaved(uri.removePrefix("spotify:track:"), wanted)
+            Graph.currentSongState.likeState.value = wanted
+        }
+        return buildJsonObject { put("ok", true); put("liked", wanted); put("uri", uri) }
+    }
+
+    private suspend fun addToPlaylist(body: String): JsonElement {
+        val data = parseBody(body)
+        fun field(name: String): String? = (data[name] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+        val playlist = field("playlist") ?: throw IllegalArgumentException("manca la playlist")
+        val playlistUri = resolvePlaylistUri(playlist)
+        if (!playlistUri.startsWith("spotify:playlist:")) throw IllegalArgumentException("si possono aggiungere brani solo a una playlist")
+        val askedUri = field("uri")
+        val query = field("query")
+        val trackUri = when {
+            askedUri != null && askedUri.startsWith("spotify:track:") -> askedUri
+            askedUri != null && Regex("^[A-Za-z0-9]{10,32}$").matches(askedUri) -> "spotify:track:$askedUri"
+            query != null -> {
+                val first = withTimeoutOrNull(25_000) { Graph.api.searchTracks(query).first { it is Response.Success || it is Response.Error } }
+                    ?: throw IllegalStateException("Spotify non ha risposto in tempo")
+                if (first is Response.Error) throw IllegalStateException(first.error)
+                val song = (first as Response.Success).data.firstOrNull { it.spotifyTrackId.isNotBlank() && !it.isEpisode }
+                    ?: throw IllegalArgumentException("nessun brano trovato per '$query'")
+                "spotify:track:${song.spotifyTrackId}"
+            }
+            else -> {
+                val id = SongPlayer.currentTrackId.ifBlank { SongPlayer.nowPlaying.value.uri.removePrefix("spotify:track:").substringBefore(':') }
+                if (id.isBlank()) throw IllegalStateException("nessun brano in riproduzione")
+                "spotify:track:$id"
+            }
+        }
+        try {
+            MyspotiRuntime.api.playlists.addTracks(playlistUri, listOf(trackUri))
+        } catch (e: Throwable) {
+            throw IllegalStateException("Spotify non ha aggiunto il brano: ${e.message ?: "errore"}")
+        }
+        return buildJsonObject { put("ok", true); put("playlist", playlist); put("uri", trackUri) }
+    }
+
+    private suspend fun history(limit: Int): JsonElement {
+        val listens = com.music.spotui.data.local.ListenHistory.all().takeLast(limit).reversed()
+        return buildJsonObject {
+            put("ok", true)
+            put("listens", JsonArray(listens.map { listenJson(it) }))
+        }
+    }
+
+    private fun listenJson(l: com.music.spotui.data.local.ListenHistory.Listen) = buildJsonObject {
+        put("at", l.atMs)
+        put("title", l.title)
+        put("artist", l.artist)
+        put("album", l.album)
+        put("cover", l.cover)
+        put("playedMs", l.playedMs)
+    }
+
+    private suspend fun stats(days: Int): JsonElement {
+        val recap = com.music.spotui.data.local.ListenHistory.recap(System.currentTimeMillis() - days * 86_400_000L)
+        fun ranked(list: List<com.music.spotui.data.local.ListenHistory.Ranked>) = JsonArray(list.map { r ->
+            buildJsonObject {
+                put("name", r.name)
+                put("subtitle", r.subtitle)
+                put("count", r.count)
+                put("minutes", r.minutes)
+            }
+        })
+        return buildJsonObject {
+            put("ok", true)
+            put("days", days)
+            put("listens", recap.listens)
+            put("minutes", recap.minutes)
+            put("topTracks", ranked(recap.topTracks))
+            put("topArtists", ranked(recap.topArtists))
+            put("topAlbums", ranked(recap.topAlbums))
+        }
+    }
+
+    private suspend fun sleep(body: String): JsonElement {
+        val data = parseBody(body)
+        val off = (data["off"] as? JsonPrimitive)?.booleanOrNull == true
+        val minutes = (data["minutes"] as? JsonPrimitive)?.intOrNull
+        val tracks = (data["tracks"] as? JsonPrimitive)?.intOrNull
+        runBlocking(Dispatchers.Main) {
+            if (off || (minutes == null && tracks == null)) {
+                SongPlayer.setSleepTimer(null)
+            } else if (minutes != null) {
+                SongPlayer.setSleepTimer(minutes.coerceIn(0, 12 * 60))
+            } else if (tracks != null) {
+                SongPlayer.setSleepTimer(null)
+            }
+        }
+        if (off || (minutes == null && tracks == null)) {
+            cancelSleepTracks()
+        } else if (tracks != null) {
+            startSleepTracks(tracks.coerceIn(0, 100))
+        } else if (minutes != null) {
+            cancelSleepTracks()
+        }
+        return buildJsonObject { put("ok", true); put("sleep", sleepJson()) }
+    }
+
+    @Volatile private var sleepTracksLeft = 0
+    @Volatile private var sleepTrackUri = ""
+    private var sleepTracksJob: Job? = null
+    private val sleepTracksScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private fun cancelSleepTracks() {
+        sleepTracksLeft = 0
+        sleepTracksJob?.cancel()
+        sleepTracksJob = null
+    }
+
+    private fun startSleepTracks(count: Int) {
+        cancelSleepTracks()
+        if (count <= 0) return
+        sleepTracksLeft = count
+        sleepTrackUri = SongPlayer.nowPlaying.value.uri
+        sleepTracksJob = sleepTracksScope.launch {
+            while (sleepTracksLeft > 0) {
+                delay(600)
+                val uri = SongPlayer.nowPlaying.value.uri
+                if (uri.isNotBlank() && uri != sleepTrackUri) {
+                    sleepTrackUri = uri
+                    sleepTracksLeft -= 1
+                }
+            }
+            withContext(Dispatchers.Main) { SongPlayer.pause(by = "assistant") }
         }
     }
 

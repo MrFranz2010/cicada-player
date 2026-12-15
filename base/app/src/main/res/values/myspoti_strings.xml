@@ -912,4 +912,5 @@
     <string name="lyrics_hide_translation">Hide translation</string>
     <string name="lyrics_show_translate_button">Show translation button</string>
     <string name="lyrics_button_detail">On the lyrics screen</string>
+    <string name="assistant_tile_label">Cicada play/pause</string>
 </resources>
