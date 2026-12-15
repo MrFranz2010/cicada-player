@@ -319,16 +319,15 @@ object AssistantServer {
         val query = field("query")
         val uri = field("uri")
         val index = (data["index"] as? JsonPrimitive)?.intOrNull
+        val shuffle = (data["shuffle"] as? JsonPrimitive)?.booleanOrNull
+        val repeat = repeatMode(field("repeat"))
+        if (playlist != null) return playPlaylist(playlist, query, index, shuffle, repeat)
         val result = when {
-            playlist != null -> playPlaylist(playlist, query, index)
             uri != null -> playUri(uri)
             query != null -> playQuery(query, field("context"))
             else -> throw IllegalArgumentException("serve playlist, query o uri")
         }
-        applyModes(
-            (data["shuffle"] as? JsonPrimitive)?.booleanOrNull,
-            repeatMode(field("repeat")),
-        )
+        applyModes(shuffle, repeat)
         return result
     }
 
@@ -359,6 +358,13 @@ object AssistantServer {
         else -> null
     }
 
+    private suspend fun waitForContext(uri: String, timeoutMs: Long = 6_000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (SongPlayer.nowPlaying.value.contextUri != uri && System.currentTimeMillis() < deadline) {
+            kotlinx.coroutines.delay(120)
+        }
+    }
+
     private fun repeatName(mode: Int): String = when (mode) {
         1 -> "all"
         2, 3 -> "one"
@@ -379,7 +385,9 @@ object AssistantServer {
         }
     }
 
-    private suspend fun playPlaylist(playlist: String, query: String?, index: Int?): JsonElement {
+    private suspend fun playPlaylist(
+        playlist: String, query: String?, index: Int?, shuffle: Boolean?, repeat: Int?,
+    ): JsonElement {
         val pageUri = resolvePlaylistUri(playlist)
         val page = loadPage(pageUri) ?: throw IllegalStateException("playlist non trovata o Spotify non ha risposto")
         val tracks = page.tracks
@@ -389,13 +397,38 @@ object AssistantServer {
         else (index ?: 0).coerceIn(0, tracks.size - 1)
         val song = tracks[at]
         val order = tracks.filter { it.spotifyTrackId.isNotBlank() }.map { "spotify:track:${it.spotifyTrackId}" }
+        var shuffled = false
         runBlocking(Dispatchers.Main) {
-            // Same path as the playlist screen's play: the saved order is the playlist's own.
+            // Same path as the playlist screen's play: the saved order is the playlist's own
+            // (Myspoti's shuffle deals its own order when it is asked for).
             Graph.currentSongState.updateQueue(tracks)
             SongPlayer.registerContextName(page.uri, page.name)
             if (page.type == "liked" || page.type == "liked-artist") SongPlayer.registerLikedSongs(tracks.map { it.url })
-            SongPlayer.playSong(song.url, contextUri = page.uri, order = order.takeIf { it.isNotEmpty() }, songs = tracks)
+            if (shuffle == true) {
+                val before = Graph.currentSongState.shuffle.value
+                Graph.currentSongState.shuffle.value = true
+                shuffled = com.music.spotui.di.AppShuffle.play(page, song, order.takeIf { it.isNotEmpty() })
+                if (!shuffled) Graph.currentSongState.shuffle.value = before
+            }
+            if (!shuffled) {
+                SongPlayer.playSong(song.url, contextUri = page.uri, order = order.takeIf { it.isNotEmpty() }, songs = tracks)
+            }
             Graph.currentSongState.updateSongState(song.coverUri, song.title, song.singer, true, song.id, 0, song.album)
+        }
+        // Shuffle (Spotify's) and repeat go to the page once it plays this playlist: sent before
+        // the play lands they can be lost or applied to the previous song.
+        if (repeat != null || (shuffle != null && !shuffled)) {
+            waitForContext(page.uri)
+            runBlocking(Dispatchers.Main) {
+                if (shuffle != null && !shuffled) {
+                    SongPlayer.setShuffle(shuffle)
+                    Graph.currentSongState.shuffle.value = shuffle
+                }
+                if (repeat != null) {
+                    SongPlayer.setRepeatMode(repeat)
+                    Graph.currentSongState.repeat.value = repeat != 0
+                }
+            }
         }
         return buildJsonObject {
             put("ok", true)
