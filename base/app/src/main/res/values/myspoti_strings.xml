@@ -344,6 +344,14 @@
     <!-- A18: the automatic update check can be turned off; the manual check stays. -->
     <string name="settings_auto_update_title">Check for updates at launch</string>
     <string name="settings_auto_update_detail">Off: no check when the app starts. The manual check below still works.</string>
+    <!-- The assistant bridge (NOKK) on the local network. -->
+    <string name="settings_assistant_title">Assistant (NOKK)</string>
+    <string name="settings_assistant_detail">Let your assistant search songs and play playlists in this app, on your home network.</string>
+    <string name="settings_assistant_url">Address: %1$s</string>
+    <string name="settings_assistant_token">Token: %1$s</string>
+    <string name="settings_assistant_no_network">Not connected to a local network.</string>
+    <string name="settings_assistant_hint">Tap to copy address and token.</string>
+    <string name="settings_assistant_copied">Address and token copied</string>
     <string name="settings_update_refresh">Check for updates</string>
     <string name="settings_update_uptodate_now">Up to date (checked just now)</string>
     <string name="settings_update_last_checked">Last checked: %1$s</string>

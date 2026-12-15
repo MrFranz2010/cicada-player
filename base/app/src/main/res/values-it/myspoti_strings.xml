@@ -390,6 +390,13 @@
     <string name="recents_collapse">Nascondi i brani</string>
     <string name="settings_auto_update_title">Controlla gli aggiornamenti all\'avvio</string>
     <string name="settings_auto_update_detail">Disattivato: nessun controllo all\'avvio dell\'app. Il controllo manuale qui sotto funziona comunque.</string>
+    <string name="settings_assistant_title">Assistente (NOKK)</string>
+    <string name="settings_assistant_detail">Lascia che il tuo assistente cerchi brani e avvii playlist in questa app, sulla rete di casa.</string>
+    <string name="settings_assistant_url">Indirizzo: %1$s</string>
+    <string name="settings_assistant_token">Token: %1$s</string>
+    <string name="settings_assistant_no_network">Non connesso a una rete locale.</string>
+    <string name="settings_assistant_hint">Tocca per copiare indirizzo e token.</string>
+    <string name="settings_assistant_copied">Indirizzo e token copiati</string>
     <string name="downloads_stop_all_title">Interrompi tutti i download</string>
     <string name="downloads_stop_all_detail">Annulla quelli in corso; i brani già scaricati restano</string>
     <string name="context_menu_remove_from_playlist">Rimuovi da questa playlist</string>

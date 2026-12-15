@@ -28,6 +28,8 @@ class MyspotiApplication : Application() {
         // Spotify session (hidden Web Player + API), caches, downloads, data saver.
         com.music.spotui.data.MediaCacheStartup.prepareSession(this)
         Graph.init(this)
+        // The local-network bridge for the AI assistant (Settings > App > Assistant), off by default.
+        com.music.spotui.assistant.AssistantServer.init(this)
         SongPlayer.attachEngine(Graph.currentSongState)
         // Headphones or Bluetooth gone: pause rather than play on the speaker.
         com.music.spotui.di.NoisyAudio.register(this)

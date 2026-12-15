@@ -602,6 +602,31 @@ fun SettingsScreen(navController: NavController) {
                 checked = com.music.spotui.data.preferences.AutoUpdateCheckPref.on,
                 onChecked = { com.music.spotui.data.preferences.AutoUpdateCheckPref.set(ctx, it) },
             )
+            // The assistant bridge (NOKK): search, playlists and playback over the home network.
+            OptionRow(
+                label = stringResource(R.string.settings_assistant_title),
+                detail = stringResource(R.string.settings_assistant_detail),
+                checked = com.music.spotui.assistant.AssistantServer.enabled,
+                onChecked = { com.music.spotui.assistant.AssistantServer.setEnabled(ctx.applicationContext, it) },
+            )
+            if (com.music.spotui.assistant.AssistantServer.enabled) {
+                val urls = com.music.spotui.assistant.AssistantServer.urls()
+                val token = com.music.spotui.assistant.AssistantServer.token(ctx.applicationContext)
+                val copied = stringResource(R.string.settings_assistant_copied)
+                val label = if (urls.isEmpty()) stringResource(R.string.settings_assistant_no_network)
+                    else stringResource(R.string.settings_assistant_url, urls.joinToString(", "))
+                Column(
+                    Modifier.fillMaxWidth().clickable {
+                        val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
+                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("Cicada", "${urls.joinToString(", ")}\n$token"))
+                        android.widget.Toast.makeText(ctx, copied, android.widget.Toast.LENGTH_SHORT).show()
+                    }.padding(horizontal = 20.dp, vertical = 6.dp),
+                ) {
+                    Text(label, color = AppText, fontSize = 13.sp)
+                    Text(stringResource(R.string.settings_assistant_token, token), color = AppText, fontSize = 13.sp)
+                    Text(stringResource(R.string.settings_assistant_hint), color = AppMuted, fontSize = 12.sp)
+                }
+            }
             // The hidden Web Player stuck or crashed: rebuild it without leaving the app.
             Column(
                 Modifier.fillMaxWidth().clickable {
