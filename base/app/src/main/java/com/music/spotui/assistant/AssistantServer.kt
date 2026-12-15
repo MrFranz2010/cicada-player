@@ -24,6 +24,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -191,6 +192,14 @@ object AssistantServer {
             if (req.method != "POST") throw IllegalArgumentException("usa POST /play con un corpo JSON")
             play(req.body)
         }
+        "/shuffle" -> {
+            if (req.method != "POST") throw IllegalArgumentException("usa POST /shuffle con un corpo JSON")
+            shuffle(req.body)
+        }
+        "/repeat" -> {
+            if (req.method != "POST") throw IllegalArgumentException("usa POST /repeat con un corpo JSON")
+            repeat(req.body)
+        }
         "/pause" -> control { SongPlayer.pause(by = "assistant") }
         "/resume" -> control { SongPlayer.play(by = "assistant") }
         "/next" -> control { SongPlayer.next(by = "assistant") }
@@ -211,6 +220,8 @@ object AssistantServer {
             put("cover", cs.coverUri.value)
             put("positionMs", SongPlayer.getCurrentPosition())
             put("durationMs", SongPlayer.getDuration())
+            put("shuffle", SongPlayer.isShuffleOn())
+            put("repeat", repeatName(SongPlayer.repeatMode.value))
         }
     }
 
@@ -302,17 +313,69 @@ object AssistantServer {
     }
 
     private suspend fun play(body: String): JsonElement {
-        val data = try { Json.parseToJsonElement(body).jsonObject } catch (_: Throwable) { throw IllegalArgumentException("corpo JSON non valido") }
+        val data = parseBody(body)
         fun field(name: String): String? = (data[name] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
         val playlist = field("playlist")
         val query = field("query")
         val uri = field("uri")
         val index = (data["index"] as? JsonPrimitive)?.intOrNull
-        return when {
+        val result = when {
             playlist != null -> playPlaylist(playlist, query, index)
             uri != null -> playUri(uri)
             query != null -> playQuery(query, field("context"))
             else -> throw IllegalArgumentException("serve playlist, query o uri")
+        }
+        applyModes(
+            (data["shuffle"] as? JsonPrimitive)?.booleanOrNull,
+            repeatMode(field("repeat")),
+        )
+        return result
+    }
+
+    private fun parseBody(body: String): JsonObject = try { Json.parseToJsonElement(body).jsonObject } catch (_: Throwable) { throw IllegalArgumentException("corpo JSON non valido") }
+
+    private fun shuffle(body: String): JsonElement {
+        val data = parseBody(body)
+        val on = (data["on"] as? JsonPrimitive)?.booleanOrNull
+            ?: (data["enabled"] as? JsonPrimitive)?.booleanOrNull
+            ?: throw IllegalArgumentException("manca il campo on")
+        applyModes(on, null)
+        return buildJsonObject { put("ok", true); put("shuffle", on) }
+    }
+
+    private fun repeat(body: String): JsonElement {
+        val data = parseBody(body)
+        val mode = repeatMode((data["mode"] as? JsonPrimitive)?.contentOrNull)
+            ?: throw IllegalArgumentException("modalità non valida: usa off, all o one")
+        applyModes(null, mode)
+        return buildJsonObject { put("ok", true); put("repeat", repeatName(mode)) }
+    }
+
+    private fun repeatMode(value: String?): Int? = when (value?.trim()?.lowercase()) {
+        "off", "none", "no", "0" -> 0
+        "all", "playlist", "context", "1" -> 1
+        "one", "track", "song", "2" -> 2
+        "once", "3" -> 3
+        else -> null
+    }
+
+    private fun repeatName(mode: Int): String = when (mode) {
+        1 -> "all"
+        2, 3 -> "one"
+        else -> "off"
+    }
+
+    private fun applyModes(shuffle: Boolean?, repeat: Int?) {
+        if (shuffle == null && repeat == null) return
+        runBlocking(Dispatchers.Main) {
+            if (shuffle != null) {
+                SongPlayer.setShuffle(shuffle)
+                Graph.currentSongState.shuffle.value = shuffle
+            }
+            if (repeat != null) {
+                SongPlayer.setRepeatMode(repeat)
+                Graph.currentSongState.repeat.value = repeat != 0
+            }
         }
     }
 
