@@ -478,7 +478,23 @@ object SongPlayer {
     private var savedAtMs = 0L
     /** A local-player session was put back paused at launch: play restarts it there, not through Spotify. */
     private var restoredLocal = false
+    /** The list the saved Spotify session played in (its track uris in play order) and the saved song's place in it. */
+    @Volatile private var restoredOrder: List<String> = emptyList()
+    @Volatile private var restoredAt = -1
+    /** The list the saved session played from, kept even when the page reports another one at launch. */
+    @Volatile private var restoredContextUri = ""
+    /** [restoreSpotifySession] is sending its play: the saved order stays until the page's queue follows it. */
+    private var replayingRestored = false
     @Volatile private var resumeWhenReady = false
+
+    /** The saved session's list is on screen and not yet confirmed: the page's queue is not trusted. */
+    private fun restoredOrderActive(): Boolean = restoredQueuePending && restoredOrder.size > 1 && restoredAt in restoredOrder.indices
+
+    private fun releaseRestoredOrder() {
+        if (restoredOrder.size > 1) restoredQueuePending = false
+        restoredOrder = emptyList()
+        restoredAt = -1
+    }
 
     private fun restoreLastTrack(state: CurrentSongState) {
         if (state.title.value.isNotBlank() || (!acceptsSessionUpdates() && !YtmRuntime.chosen)) return
@@ -520,7 +536,8 @@ object SongPlayer {
             playing = false, liked = state.likeState.value, shuffle = state.shuffle.value == true,
             episode = uri.startsWith("spotify:episode:") || uri.startsWith("spotify:chapter:"),
         ))
-        // Spotify's own queue too: the page's replaces it once it reports.
+        // Spotify's own queue too: the page's replaces it once it reports (or once it follows the
+        // saved list, see applyQueue).
         val rest = com.music.spotui.data.preferences.LastSession.decodeQueue(p.getString("queue", null))
         if (rest.isNotEmpty()) {
             restoredQueuePending = true
@@ -528,6 +545,20 @@ object SongPlayer {
                 current = rest.first(),
                 nextUp = rest.drop(1).map { QueueItem(it, if (uri.startsWith("ytmusic:")) it.url.removePrefix("catalog:") else SPOTIFY_TRACK_PREFIX + it.spotifyTrackId, "", "") },
             )
+        }
+        // The list the session played in, to play it again in that order: the page's restored
+        // session can come back with another queue (songs added, songs missing). A session saved
+        // before the list was kept beside the queue has none: it keeps the old behaviour once.
+        restoredContextUri = contextUri
+        val savedOrder = com.music.spotui.data.preferences.LastSession.decodeOrder(p.getString("order", null))
+        val at = if (savedSource == com.music.spotui.data.preferences.LastSession.SOURCE_SPOTIFY) savedOrder.indexOf(uri) else -1
+        if (at >= 0 && savedOrder.size > 1 && contextUri.isNotBlank() && uri.startsWith(SPOTIFY_TRACK_PREFIX)) {
+            val queued = com.music.spotui.data.preferences.LastSession.decodeOrder(p.getString("queuedOrder", null))
+            restoredOrder = com.music.spotui.data.preferences.LastSession.withQueued(savedOrder, at, queued)
+            restoredAt = at
+        } else {
+            restoredOrder = emptyList()
+            restoredAt = -1
         }
     }
 
@@ -538,12 +569,18 @@ object SongPlayer {
     ) {
         val key = "$uri|$playing|$liked|$source|$contextUri"
         if (uri.isBlank() || key == savedLast) return
+        // The restored saved session (paused) is already stored as it has to come back.
+        if (restoredOrderActive()) return
         savedLast = key
         savedSource = source; savedAtMs = System.currentTimeMillis(); restoredLocal = false
         val p = lastTrackPrefs()
         // No queue known yet for this song: the one saved with it stays (a pause, a like), another song's goes.
         val kept = if (queue.isNullOrEmpty() && p.getString("uri", "") == uri) p.getString("queue", "").orEmpty() else null
-        p.edit()
+        val sameStored = p.getString("uri", "") == uri
+        val fullOrder = playedOrder?.takeIf { it.first == contextUri }?.second
+        val fallbackOrder = if (source == com.music.spotui.data.preferences.LastSession.SOURCE_SPOTIFY && !queue.isNullOrEmpty())
+            queue.map(::queueUriOf) else emptyList()
+        val edit = p.edit()
             .putString("source", source).putLong("savedAt", savedAtMs)
             .putString("queue", kept ?: queue?.let(com.music.spotui.data.preferences.LastSession::encodeQueue).orEmpty())
             .putString("contextUri", contextUri).putString("contextName", contextName)
@@ -551,8 +588,17 @@ object SongPlayer {
             .putString("album", song.album).putString("cover", song.coverUri)
             .putLong("duration", durationMs).putLong("position", getCurrentPosition())
             .putBoolean("liked", liked)
-            .apply()
+        // The list the session plays in, to play it again in that order at the next launch.
+        if (!fullOrder.isNullOrEmpty() || fallbackOrder.isNotEmpty())
+            edit.putString("order", com.music.spotui.data.preferences.LastSession.encodeOrder(fullOrder ?: fallbackOrder))
+        else if (!sameStored || p.getString("contextUri", "") != contextUri) edit.remove("order")
+        if (!sameStored) edit.remove("queuedOrder")
+        edit.apply()
     }
+
+    private fun queueUriOf(s: SongsModel): String =
+        if (s.spotifyTrackId.isNotBlank()) SPOTIFY_TRACK_PREFIX + s.spotifyTrackId
+        else s.url.removePrefix("catalog:").substringBefore('|')
 
     /**
      * The saved session's position kept current while a song plays (every [POSITION_SAVE_MS]): saved on
@@ -626,6 +672,7 @@ object SongPlayer {
         _queue.value = EngineQueue(); apiQueue = null; restoredQueuePending = false; _nowPlaying.value = NowPlaying()
         lastTrackPrefs().edit().clear().apply(); savedLast = ""; resumeWhenReady = false
         savedSource = com.music.spotui.data.preferences.LastSession.SOURCE_SPOTIFY; savedAtMs = 0L; restoredLocal = false
+        restoredOrder = emptyList(); restoredAt = -1; restoredContextUri = ""; replayingRestored = false
         _activeDevice.value = null; if (MyspotiRuntime.isStarted) MyspotiRuntime.spotify.player.remoteControl = false; _sleepEndsAt.value = null; sleepFade?.cancel(); main.removeCallbacks(sleepFadeRunnable); sleepTrackId = null; spotifyFallbackId = null
         // The Connect device picked was the account's that leaves: the next one starts on this phone.
         chosenRemote = null
@@ -795,7 +842,12 @@ object SongPlayer {
         if (AccountSync.watchActive && AccountSync.holdsSpotify) { if (AccountSync.holdsSpotifyPage) AccountSync.listen.onProviderState(s); return }
         // Spotify's server still shows the song played before the local-player session saved at exit.
         if (com.music.spotui.data.preferences.LastSession.engineStateIsStale(savedSource, savedAtMs, s.timestampMs, s.isPaused)) return
-        if (s.item != null && !s.isPaused) restoredQueuePending = false
+        if (s.item != null && !s.isPaused) {
+            if (restoredOrderActive()) {
+                val at = restoredOrder.indexOf(s.item?.uri.orEmpty())
+                if (at >= 0) restoredAt = at else releaseRestoredOrder()
+            } else restoredQueuePending = false
+        }
         if (resumeWhenReady) {
             resumeWhenReady = false
             // The Web Player restored the last session paused: play what was tapped.
@@ -918,6 +970,8 @@ object SongPlayer {
         val trusted = !holding || s.shuffle == shuffleWanted
         val dealt = AppShuffle.onPage(s.contextUri.orEmpty(), uri, s.shuffle, trusted)
         if (trusted) state.shuffle.value = s.shuffle || dealt
+        // Shuffle on plays the saved list in another order: the page's queue is the right one from now.
+        if (restoredOrderActive() && !s.isPaused && trusted && (s.shuffle || dealt)) releaseRestoredOrder()
         val reportedSpeed = s.speed.takeIf { it > 0.0 } ?: 1.0
         val epNow = uri.startsWith("spotify:episode:") || uri.startsWith("spotify:chapter:")
         if (epNow && lastAppliedEpisodeSpeedUri != uri) {
@@ -1102,6 +1156,14 @@ object SongPlayer {
             MixedPlaylistQueue.toEngineQueue()?.let { _queue.value = it }
             return
         }
+        if (restoredOrderActive()) {
+            // The page's restored session can report another queue (songs added, songs missing):
+            // the saved list stays until the page's queue is that list's one.
+            if (q == null) return
+            if (!com.music.spotui.data.preferences.LastSession.queueFollowsOrder(
+                    restoredOrder, restoredAt, q.current?.uri, q.nextUp.map { it.uri })) return
+            releaseRestoredOrder()
+        }
         if (restoredQueuePending && q != null && q.current == null && q.queued.isEmpty() && q.nextUp.isEmpty()) return
         // While a downloaded or local file plays, the queue shown is the local player's.
         if (q == null || LocalPlayer.active.value) return
@@ -1132,8 +1194,21 @@ object SongPlayer {
         val queue = spotifyQueueOf(trackIdOf(uri)).ifEmpty { return }
         val p = lastTrackPrefs()
         if (savedSource != com.music.spotui.data.preferences.LastSession.SOURCE_SPOTIFY || p.getString("uri", "") != uri) return
+        val edit = p.edit()
         val encoded = com.music.spotui.data.preferences.LastSession.encodeQueue(queue)
-        if (p.getString("queue", "") != encoded) p.edit().putString("queue", encoded).apply()
+        if (p.getString("queue", "") != encoded) edit.putString("queue", encoded)
+        // The songs the user queued, kept beside the queue to play again right after the song.
+        val queued = _queue.value.queued.map { it.uri }.filter { it.isNotBlank() }
+        val queuedEncoded = com.music.spotui.data.preferences.LastSession.encodeOrder(queued)
+        if (p.getString("queuedOrder", "") != queuedEncoded) edit.putString("queuedOrder", queuedEncoded)
+        // A session saved before the list was kept beside the queue gets its order now.
+        if (p.getString("order", "").isNullOrEmpty()) {
+            val ctx = p.getString("contextUri", "").orEmpty()
+            val full = playedOrder?.takeIf { it.first == ctx }?.second
+            val order = (full ?: queue.map(::queueUriOf)).filter { it.isNotBlank() }
+            if (order.isNotEmpty()) edit.putString("order", com.music.spotui.data.preferences.LastSession.encodeOrder(order))
+        }
+        edit.apply()
     }
 
     /**
@@ -1414,6 +1489,7 @@ object SongPlayer {
         spotifyFirst: Boolean = true,
     ) {
         userActed()
+        if (!replayingRestored) releaseRestoredOrder()
         webSpotifyDue = null; webSpotifyFallback = false
         if (!MixedPlaylistQueue.dispatching && _activeDevice.value == null) {
             val key = song.removePrefix("catalog:").substringBefore('|')
@@ -1425,6 +1501,7 @@ object SongPlayer {
                 (savedKey.isNotBlank() && com.music.spotui.data.offline.OfflineSongKey.of(it) == savedKey) }
             if (rows != null && picked != null && MixedPlaylistQueue.hasDownloads(rows)) {
                 MixedPlaylistQueue.start(rows, picked, isShuffleOn(), knownContextName(contextUri.orEmpty()), contextUri.orEmpty(), positionMs ?: 0L)
+                releaseRestoredOrder()
                 return
             }
         }
@@ -1506,7 +1583,8 @@ object SongPlayer {
         // What a smart shuffle ending brings back: the order of the last play that was not one.
         if (ctx != null) {
             val sent = order?.takeIf { ctx == contextUri }
-            playedOrder = ctx to sent
+            // A resume that names the song only keeps the order the list was played in.
+            if (sent != null || playedOrder?.first != ctx) playedOrder = ctx to sent
             if (com.music.spotui.ui.screens.SmartShuffle.on.value != ctx) { plainOrder = ctx to AppShuffle.unshuffled(ctx, sent); smartPlayed = null }
             else if (sent != null) smartPlayed = ctx
         }
@@ -2480,6 +2558,7 @@ object SongPlayer {
         if (LocalPlayer.active.value) { Haptics.click(); if (!playDueOnSpotify()) LocalPlayer.resume(); return }
         val wasLocal = restoredLocal
         if (resumeRestoredLocal()) { Haptics.click(); return }
+        if (restoreSpotifySession()) { Haptics.click(); return }
         if (resumeThroughExtensions(wasLocal)) { Haptics.click(); return }
         // Smart shuffle was turned off while paused: the list's order comes back as it plays on.
         plainOrderDue?.let { if (restorePlainOrder(it)) return }
@@ -4395,6 +4474,28 @@ object SongPlayer {
         // In the list it was played in, as the extensions' resume does.
         val np = _nowPlaying.value
         LocalPlayer.play(list, 0, startMs = getCurrentPosition(), context = np.contextName.ifBlank { null }, contextUri = np.contextUri)
+        return true
+    }
+
+    /**
+     * Play on a Spotify session put back at launch: instead of resuming the page's own restored
+     * session (which can carry another queue), the saved song plays again in its list as it was,
+     * from the saved place, so the queue is the list's one.
+     */
+    private fun restoreSpotifySession(): Boolean {
+        if (!restoredOrderActive() || savedSource != com.music.spotui.data.preferences.LastSession.SOURCE_SPOTIFY || restoredContextUri.isBlank()) return false
+        val uri = restoredOrder[restoredAt]
+        if (!uri.startsWith(SPOTIFY_TRACK_PREFIX) || _nowPlaying.value.uri != uri) return false
+        if (LocalPlayer.active.value || routing) return false
+        val songs = com.music.spotui.data.preferences.LastSession.decodeQueue(lastTrackPrefs().getString("queue", null))
+            .takeIf { list -> list.any { it.spotifyTrackId == trackIdOf(uri) } }
+        Log.d(TAG, "restored session: $uri again in $restoredContextUri (${restoredOrder.size} songs in its saved order)")
+        replayingRestored = true
+        try {
+            playSong(uri, contextUri = restoredContextUri, order = restoredOrder, positionMs = getCurrentPosition().takeIf { it > 0L }, songs = songs)
+        } finally {
+            replayingRestored = false
+        }
         return true
     }
 
