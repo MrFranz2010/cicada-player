@@ -262,6 +262,18 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
     override suspend fun setSpeed(speed: Double) { commandAtMs = System.currentTimeMillis(); ready().setSpeed(speed) }
     override suspend fun next() { commandAtMs = System.currentTimeMillis(); ready().skipNext() }
     override suspend fun previous() { commandAtMs = System.currentTimeMillis(); ready().previous() }
+    override suspend fun setShuffle(on: Boolean) {
+        commandAtMs = System.currentTimeMillis()
+        ready().setOptions(shufflingContext = on)
+    }
+    override suspend fun setRepeat(mode: app.myspoti.api.Repeat) {
+        commandAtMs = System.currentTimeMillis()
+        when (mode) {
+            app.myspoti.api.Repeat.OFF -> ready().setOptions(repeatingContext = false, repeatingTrack = false)
+            app.myspoti.api.Repeat.CONTEXT -> ready().setOptions(repeatingContext = true, repeatingTrack = false)
+            app.myspoti.api.Repeat.TRACK -> ready().setOptions(repeatingContext = false, repeatingTrack = true)
+        }
+    }
     override suspend fun skipTo(item: app.myspoti.api.NowPlaying, contextUri: String?, order: List<String>?, shuffle: Boolean?) {
         queuedSteps.set(0)
         val e = runCatching { ready() }.getOrElse { setAside("it did not start (${it.message})"); throw it }

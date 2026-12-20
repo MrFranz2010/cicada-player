@@ -404,6 +404,24 @@ class NativeEngine(
     suspend fun skipNext() { command("skip_next") }
     suspend fun skipTo(uri: String, uid: String? = null) { command("skip_next", targetFields(uri, uid)) }
 
+    /**
+     * Changes the account's player options on this device: the shuffle and the repeat. The page
+     * (another device) sent the same options in a `set_options` command, which never reached this
+     * engine; here they go to the server directly, as the device that plays.
+     */
+    suspend fun setOptions(
+        shufflingContext: Boolean? = null,
+        repeatingContext: Boolean? = null,
+        repeatingTrack: Boolean? = null,
+    ) {
+        if (shufflingContext == null && repeatingContext == null && repeatingTrack == null) return
+        command("set_options", buildJsonObject {
+            if (shufflingContext != null) put("shuffling_context", shufflingContext)
+            if (repeatingContext != null) put("repeating_context", repeatingContext)
+            if (repeatingTrack != null) put("repeating_track", repeatingTrack)
+        })
+    }
+
     data class QueueEntry(val uri: String, val uid: String?)
     data class ForwardQueue(val current: QueueEntry, val upcoming: List<QueueEntry>)
 

@@ -2249,6 +2249,14 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
     override suspend fun setShuffle(on: Boolean) {
         shuffleChosen = on
         shufflePending = null
+        // The native engine plays the account's songs: the page only commands it, and the engine
+        // never saw the page's set_options. The shuffle is sent to the engine itself.
+        val engine = outside()?.takeIf { it.holdsPlayback || engineHolds() }
+        if (engine != null) {
+            val done = runCatching { engine.setShuffle(on) }
+            if (done.isSuccess) return
+            bridge.logger?.invoke("engine shuffle failed (${done.exceptionOrNull()?.message}): the page is asked")
+        }
         try {
             command("player.setShuffle", buildJsonObject { put("on", on) })
         } catch (e: app.myspoti.spotify.bridge.BridgeException) {
@@ -2350,6 +2358,13 @@ class SpotifyPlayer(private val bridge: Bridge, private val scope: CoroutineScop
         wantedRepeat = mode
         repeatUnread = null
         repeatHeldUntil = clock() + RepeatRules.REPEAT_HOLD_MS
+        // The native engine plays the account's songs: the repeat is sent to the engine itself.
+        val engine = outside()?.takeIf { it.holdsPlayback || engineHolds() }
+        if (engine != null) {
+            val done = runCatching { engine.setRepeat(mode) }
+            if (done.isSuccess) return
+            bridge.logger?.invoke("engine repeat failed (${done.exceptionOrNull()?.message}): the page is asked")
+        }
         bridge.call("player.setRepeat", buildJsonObject { put("mode", mode.ordinal) })
     }
 

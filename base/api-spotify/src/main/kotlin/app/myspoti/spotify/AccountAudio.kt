@@ -41,4 +41,8 @@ interface AccountAudio {
         else play(contextUri, item.uri, null, null, order, shuffle)
     }
     suspend fun setSpeed(speed: Double) {}
+    /** The shuffle the user chose (false/true). Throws when this player cannot change it. */
+    suspend fun setShuffle(on: Boolean) { throw UnsupportedOperationException("shuffle is not supported by this player") }
+    /** The repeat the user chose (off, the context or the song). Throws when this player cannot change it. */
+    suspend fun setRepeat(mode: app.myspoti.api.Repeat) { throw UnsupportedOperationException("repeat is not supported by this player") }
 }

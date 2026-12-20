@@ -52,10 +52,13 @@ private fun prefs(c: Context) = c.getSharedPreferences(PREF, Context.MODE_PRIVAT
 /** Prefer permits a visible fallback. Require never stores audio below the selected FLAC level. */
 enum class DownloadQualityMode { PREFER, REQUIRE }
 
+// Prefer by default: the selected quality is tried first, and a source that only has a lower
+// level still downloads (marked as a fallback). With Require as the default, a lossy
+// download-source extension had every download refused unless the user changed this setting.
 fun getDownloadQualityMode(context: Context): DownloadQualityMode =
     ProfilePrefs.getString(prefs(context), "quality_mode", null)?.let { raw ->
         DownloadQualityMode.entries.firstOrNull { it.name == raw }
-    } ?: DownloadQualityMode.REQUIRE
+    } ?: DownloadQualityMode.PREFER
 
 fun setDownloadQualityMode(context: Context, mode: DownloadQualityMode) =
     prefs(context).edit().putString(ProfilePrefs.key("quality_mode"), mode.name).apply()
