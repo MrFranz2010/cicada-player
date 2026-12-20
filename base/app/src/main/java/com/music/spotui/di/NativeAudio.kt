@@ -287,7 +287,7 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
     override suspend fun previous() { invalidateRecovery(); commandAtMs = System.currentTimeMillis(); ready().previous() }
     override suspend fun setShuffle(on: Boolean) {
         commandAtMs = System.currentTimeMillis()
-        ready().setOptions(shufflingContext = on)
+        ready().setShufflingContext(on)
     }
     override suspend fun setRepeat(mode: app.myspoti.api.Repeat) {
         commandAtMs = System.currentTimeMillis()

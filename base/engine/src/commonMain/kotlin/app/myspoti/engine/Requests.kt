@@ -160,8 +160,10 @@ internal object Bodies {
             }
             putJsonObject("player_options_override") {
                 when {
-                    shuffle != null -> put("shuffling_context", shuffle)
+                    // The order is already the order to play (Myspoti's own shuffle, a sorted list):
+                    // the server must not shuffle it again, whatever shuffle the caller has on.
                     !order.isNullOrEmpty() -> put("shuffling_context", false)
+                    shuffle != null -> put("shuffling_context", shuffle)
                 }
             }
         }

@@ -3113,8 +3113,12 @@ object SongPlayer {
         MyspotiRuntime.spotify.player.restoreRepeat(Repeat.entries[LocalRepeat.pageMode(mode)])
     }
 
-    /** Off, the queue, the song for good, the song once, off. */
-    fun cycleRepeat() = setRepeatMode((_repeatMode.value + 1) % 4)
+    /** Off, the queue, the song for good, off (three states, as Spotify's button). */
+    fun cycleRepeat() = setRepeatMode(when (_repeatMode.value) {
+        LocalRepeat.OFF -> LocalRepeat.ALL
+        LocalRepeat.ALL -> LocalRepeat.ONE
+        else -> LocalRepeat.OFF
+    })
 
     /** A manual move on a Spotify song cancels repeat once: it was for the song left. */
     private fun cancelRepeatOnce(why: String) {

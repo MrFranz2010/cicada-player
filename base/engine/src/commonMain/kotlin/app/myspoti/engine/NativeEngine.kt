@@ -405,21 +405,27 @@ class NativeEngine(
     suspend fun skipTo(uri: String, uid: String? = null) { command("skip_next", targetFields(uri, uid)) }
 
     /**
-     * Changes the account's player options on this device: the shuffle and the repeat. The page
-     * (another device) sent the same options in a `set_options` command, which never reached this
-     * engine; here they go to the server directly, as the device that plays.
+     * Changes the account's player repeat options on this device. The page (another device) sent
+     * the same options in a `set_options` command, which never reached this engine; here they go
+     * to the server directly, as the device that plays.
      */
     suspend fun setOptions(
-        shufflingContext: Boolean? = null,
         repeatingContext: Boolean? = null,
         repeatingTrack: Boolean? = null,
     ) {
-        if (shufflingContext == null && repeatingContext == null && repeatingTrack == null) return
+        if (repeatingContext == null && repeatingTrack == null) return
         command("set_options", buildJsonObject {
-            if (shufflingContext != null) put("shuffling_context", shufflingContext)
             if (repeatingContext != null) put("repeating_context", repeatingContext)
             if (repeatingTrack != null) put("repeating_track", repeatingTrack)
         })
+    }
+
+    /**
+     * Turns the context shuffle on or off on this device. Spotify's Connect command for it is
+     * `set_shuffling_context` with the boolean `value`; `set_options` has no shuffle field.
+     */
+    suspend fun setShufflingContext(value: Boolean) {
+        command("set_shuffling_context", buildJsonObject { put("value", value) })
     }
 
     data class QueueEntry(val uri: String, val uid: String?)
