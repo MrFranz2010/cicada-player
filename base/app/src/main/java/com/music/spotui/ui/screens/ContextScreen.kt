@@ -607,8 +607,16 @@ class ContextViewModel(
             return
         }
         if (order != null) state.updateQueue(sort.apply(p.tracks))
+        // Shuffle on without Myspoti's shuffle: a new random order of this list, the picked song
+        // first. Spotify keeps its own shuffle order per list, so the same order came back on
+        // another day.
+        val played = "spotify:track:${song.spotifyTrackId}"
+        val playOrder = if (state.shuffle.value && order != null && order.size > 1) {
+            val rest = order.filter { it != played }.shuffled()
+            (if (played in order) listOf(played) else emptyList()) + rest
+        } else order
         // The audio-source extensions were asked already (or the phone is offline): Spotify plays.
-        SongPlayer.playSong(song.url, contextUri = p.uri, order = order, askExtensions = false)
+        SongPlayer.playSong(song.url, contextUri = p.uri, order = playOrder, askExtensions = false)
         state.updateSongState(song.coverUri, song.title, song.singer, true, song.id, 0, song.album)
     }
 }

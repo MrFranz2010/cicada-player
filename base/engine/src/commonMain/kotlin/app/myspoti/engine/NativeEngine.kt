@@ -95,6 +95,10 @@ class NativeEngine(
         val authors: List<Pair<String, String>> = emptyList(),
         val albumUri: String? = null,
         val speed: Double = 1.0,
+        /** The state machine's options for the current state; null when no machine is known. */
+        val shuffle: Boolean? = null,
+        val repeatingContext: Boolean? = null,
+        val repeatingTrack: Boolean? = null,
     )
 
     private val _now = kotlinx.coroutines.flow.MutableStateFlow<Now?>(null)
@@ -120,12 +124,24 @@ class NativeEngine(
 
     private fun publishNowTrack(track: SmTrack?, positionMs: Long, playing: Boolean, buffering: Boolean = false) {
         val m = track?.metadata
+        val opts = machine?.states?.getOrNull(stateIndex)?.options
         _now.value = if (m == null) null else Now(
             m.uri, m.name.orEmpty(), m.authors.mapNotNull { it.name }.joinToString(", "), m.groupName.orEmpty(),
             m.images.filter { it.url != null }.minByOrNull { kotlin.math.abs((it.width ?: 0) - 300) }?.url,
             m.duration, playing, positionMs, env.nowMs(), m.contextUri, buffering,
             m.authors.mapNotNull { a -> a.name?.let { (a.uri ?: "") to it } }, m.groupUri,
             effectiveSpeed(m.uri, track.contentType),
+            opts?.shufflingContext, opts?.repeatingContext, opts?.repeatingTrack,
+        )
+    }
+
+    /** The state machine changed options (shuffle, repeat): say so on [now] without a new track. */
+    private fun refreshNowOptions() {
+        val opts = machine?.states?.getOrNull(stateIndex)?.options ?: return
+        _now.value = _now.value?.copy(
+            shuffle = opts.shufflingContext,
+            repeatingContext = opts.repeatingContext,
+            repeatingTrack = opts.repeatingTrack,
         )
     }
 
@@ -679,6 +695,7 @@ class NativeEngine(
         ackCommand()
         machine = sm
         stateIndex = index
+        refreshNowOptions()
         var acted = false
         if (seekTo != null) {
             if (seekTo >= 0L && (cur.durationMs <= 0L || seekTo <= cur.durationMs)) {
@@ -1097,6 +1114,7 @@ class NativeEngine(
             return
         }
         stateIndex = machine?.states?.indexOfFirst { it.id == nextState.id } ?: -1
+        refreshNowOptions()
         if (state?.options?.repeatingTrack != true && nextState.trackProvider != "queue" && isDuplicateRelease(p.track, nextTrack)) {
             takeLookahead()
             player.stop()
@@ -1190,6 +1208,7 @@ class NativeEngine(
         val sm = next.stateMachine ?: return
         machine = sm
         stateIndex = next.updatedStateRef?.stateIndex ?: sm.states.indexOfFirst { it.id == stateId }
+        refreshNowOptions()
     }
 
     private suspend fun melody(messages: List<JsonObject>, sdkId: String) {

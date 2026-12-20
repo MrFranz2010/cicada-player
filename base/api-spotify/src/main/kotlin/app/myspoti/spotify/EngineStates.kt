@@ -21,7 +21,15 @@ import app.myspoti.engine.NativeEngine
 object EngineStates {
     private fun kindOf(uri: String) = if (uri.startsWith("spotify:episode:") || uri.startsWith("spotify:chapter:")) ItemKind.EPISODE else ItemKind.TRACK
 
-    /** The engine's own song and where it is. Shuffle, repeat and restrictions are not the engine's to say: off and none. */
+    /** The engine's state machine options; null when the engine did not report them. */
+    private fun repeatOf(n: NativeEngine.Now): Repeat? = when {
+        n.repeatingTrack == true -> Repeat.TRACK
+        n.repeatingContext == true -> Repeat.CONTEXT
+        n.repeatingTrack == false || n.repeatingContext == false -> Repeat.OFF
+        else -> null
+    }
+
+    /** The engine's own song and where it is, with the state machine's shuffle and repeat when known. */
     fun of(n: NativeEngine.Now): PlayerState = PlayerState(
         item = item(n),
         contextUri = n.contextUri,
@@ -30,8 +38,8 @@ object EngineStates {
         positionMs = n.positionMs,
         timestampMs = n.atMs,
         speed = n.speed,
-        shuffle = false,
-        repeat = Repeat.OFF,
+        shuffle = n.shuffle ?: false,
+        repeat = repeatOf(n) ?: Repeat.OFF,
         restrictions = PlayerRestrictions(),
     )
 
@@ -74,7 +82,7 @@ object EngineStates {
         val own = of(n)
         val pageItem = page?.item
         if (page == null || pageItem == null) return own.copy(
-            shuffle = page?.shuffle ?: own.shuffle, repeat = page?.repeat ?: own.repeat,
+            shuffle = n.shuffle ?: page?.shuffle ?: own.shuffle, repeat = repeatOf(n) ?: page?.repeat ?: own.repeat,
         )
         if (pageItem.uri == n.uri) return page.copy(
             item = if (n.durationMs > 0) pageItem.copy(durationMs = n.durationMs) else pageItem,
@@ -84,6 +92,8 @@ object EngineStates {
             positionMs = own.positionMs,
             timestampMs = own.timestampMs,
             speed = n.speed,
+            shuffle = n.shuffle ?: page.shuffle,
+            repeat = repeatOf(n) ?: page.repeat,
         )
         val movedOn = page.next?.uri == n.uri
         return own.copy(
@@ -91,8 +101,8 @@ object EngineStates {
             contextUri = n.contextUri ?: page.contextUri.takeIf { movedOn },
             contextName = page.contextName.takeIf { movedOn || (n.contextUri != null && n.contextUri == page.contextUri) },
             previous = pageItem.takeIf { movedOn },
-            shuffle = page.shuffle,
-            repeat = page.repeat,
+            shuffle = n.shuffle ?: page.shuffle,
+            repeat = repeatOf(n) ?: page.repeat,
             restrictions = page.restrictions,
         )
     }

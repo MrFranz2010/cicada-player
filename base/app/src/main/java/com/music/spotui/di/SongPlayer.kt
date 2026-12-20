@@ -538,7 +538,21 @@ object SongPlayer {
         ))
         // Spotify's own queue too: the page's replaces it once it reports (or once it follows the
         // saved list, see applyQueue).
-        val rest = com.music.spotui.data.preferences.LastSession.decodeQueue(p.getString("queue", null))
+        // The list the session played in, to play it again at the next launch: the page's restored
+        // session can come back with another queue (songs added, songs missing). A session saved
+        // before the list was kept beside the queue has none: it keeps the old behaviour once.
+        // A session saved with shuffle on gets a new random order: the same shuffled queue every
+        // day was yesterday's order coming back.
+        restoredContextUri = contextUri
+        val savedRaw = com.music.spotui.data.preferences.LastSession.decodeOrder(p.getString("order", null))
+        val reshuffle = p.getBoolean("shuffled", false) && savedRaw.size > 1 && uri in savedRaw
+        val savedOrder = if (reshuffle) listOf(uri) + savedRaw.filter { it != uri }.shuffled() else savedRaw
+        val rest = com.music.spotui.data.preferences.LastSession.decodeQueue(p.getString("queue", null)).let { q ->
+            if (!reshuffle) q else {
+                val rank = savedOrder.withIndex().associate { it.value to it.index }
+                q.sortedBy { rank[queueUriOf(it)] ?: Int.MAX_VALUE }
+            }
+        }
         if (rest.isNotEmpty()) {
             restoredQueuePending = true
             _queue.value = EngineQueue(
@@ -546,11 +560,6 @@ object SongPlayer {
                 nextUp = rest.drop(1).map { QueueItem(it, if (uri.startsWith("ytmusic:")) it.url.removePrefix("catalog:") else SPOTIFY_TRACK_PREFIX + it.spotifyTrackId, "", "") },
             )
         }
-        // The list the session played in, to play it again in that order: the page's restored
-        // session can come back with another queue (songs added, songs missing). A session saved
-        // before the list was kept beside the queue has none: it keeps the old behaviour once.
-        restoredContextUri = contextUri
-        val savedOrder = com.music.spotui.data.preferences.LastSession.decodeOrder(p.getString("order", null))
         val at = if (savedSource == com.music.spotui.data.preferences.LastSession.SOURCE_SPOTIFY) savedOrder.indexOf(uri) else -1
         if (at >= 0 && savedOrder.size > 1 && contextUri.isNotBlank() && uri.startsWith(SPOTIFY_TRACK_PREFIX)) {
             val queued = com.music.spotui.data.preferences.LastSession.decodeOrder(p.getString("queuedOrder", null))
@@ -588,6 +597,7 @@ object SongPlayer {
             .putString("album", song.album).putString("cover", song.coverUri)
             .putLong("duration", durationMs).putLong("position", getCurrentPosition())
             .putBoolean("liked", liked)
+            .putBoolean("shuffled", boundState?.shuffle?.value == true)
         // The list the session plays in, to play it again in that order at the next launch.
         if (!fullOrder.isNullOrEmpty() || fallbackOrder.isNotEmpty())
             edit.putString("order", com.music.spotui.data.preferences.LastSession.encodeOrder(fullOrder ?: fallbackOrder))
