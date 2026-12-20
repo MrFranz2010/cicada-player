@@ -78,6 +78,11 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
     private data class LastPlay(val uri: String, val contextUri: String?, val positionMs: Long, val atMs: Long)
     @Volatile private var lastPlay: LastPlay? = null
     private var pausedSince = 0L
+    private val recoveryGeneration = java.util.concurrent.atomic.AtomicLong()
+    internal fun invalidateRecovery() { recoveryGeneration.incrementAndGet(); invalidatePendingLoad() }
+    private fun ownsRecovery(generation: Long): Boolean =
+        recoveryGeneration.get() == generation && on && !mirrors && SongPlayer.chosenRemoteId == null &&
+            !app.myspoti.host.android.PhoneCall.busy
 
     private fun loadInitialStaleIds(): Set<String> = runCatching {
         Graph.app.getSharedPreferences(PREFS, 0).getString(KEY_LAST_DEVICE, null)
@@ -152,18 +157,21 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
      * the account's songs starts it again.
      */
     fun leaveForMirror() {
+        invalidateRecovery()
         if (engine == null) return
         log("the listen mirror plays on the page: the engine stops until the account's songs play again")
         scope.launch { runCatching { stop() } }
     }
 
     fun leaveForRemoteDevice(name: String) {
+        invalidateRecovery()
         if (engine == null) return
         log("playback transferred to $name: the local engine stops")
         scope.launch { runCatching { stop() } }
     }
 
     fun set(context: Context, value: Boolean) {
+        invalidateRecovery()
         enabled = value
         asideUntil = 0L
         context.getSharedPreferences(PREFS, 0).edit().putBoolean("on", value).apply()
@@ -212,6 +220,7 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
 
     /** A provider change drops this session without changing the native-player preference. */
     fun resetPlayback() {
+        invalidateRecovery()
         queuedSteps.set(0)
         skipWatch?.cancel()
         lastPlay = null
@@ -225,18 +234,32 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
     /** The engine registered on the account now, or null. */
     override val current: kotlinx.coroutines.flow.StateFlow<NativeEngine?> = _current
 
+    private val explicitLoadGeneration = java.util.concurrent.atomic.AtomicLong()
+    private fun invalidatePendingLoad() { explicitLoadGeneration.incrementAndGet() }
+
     override suspend fun play(contextUri: String, trackUri: String?, index: Int?, positionMs: Long?, order: List<String>?, shuffle: Boolean?) {
         queuedSteps.set(0)
-        val e = runCatching { ready() }.getOrElse { setAside("it did not start (${it.message})"); throw it }
+        invalidateRecovery()
+        val generation = explicitLoadGeneration.incrementAndGet()
+        val e = try { ready() } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) {
+            if (generation != explicitLoadGeneration.get()) return
+            setAside("it did not start (${e.javaClass.simpleName})")
+            throw e
+        }
         foreground()
+        if (generation != explicitLoadGeneration.get() || engine !== e) return
         commandAtMs = System.currentTimeMillis()
         val since = e.clockMs()
         if (trackUri != null && trackUri != contextUri) e.play(contextUri, trackUri, index, order = order?.takeIf { it.isNotEmpty() }, shuffle = shuffle)
         else e.play(contextUri, shuffle = shuffle)
-        if (positionMs != null && positionMs > 0 && e.awaitLoaded(trackUri ?: contextUri.takeIf { it.startsWith("spotify:track:") }, since, LOAD_WAIT_MS)) e.seekTo(positionMs)
+        val expected = trackUri ?: contextUri.takeIf { it.startsWith("spotify:track:") || it.startsWith("spotify:episode:") }
+        if (positionMs != null && positionMs > 0 && expected != null && e.awaitLoaded(expected, since, LOAD_WAIT_MS) &&
+            generation == explicitLoadGeneration.get() && engine === e && e.now.value?.uri == expected) e.seekTo(positionMs)
     }
-    override suspend fun pause() { lastPauseAt = System.currentTimeMillis(); queuedSteps.set(0); engine?.pause() }
+    override suspend fun pause() { invalidateRecovery(); lastPauseAt = System.currentTimeMillis(); queuedSteps.set(0); engine?.pause() }
     override suspend fun resume() {
+        invalidateRecovery()
         val e = ready()
         foreground()
         if (ensureActiveSession(e)) e.resume() else SongPlayer.playColdResumeFromNative()
@@ -258,10 +281,10 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
     }
     private const val FOREGROUND_MS = 2_000L
     private const val LOAD_WAIT_MS = 6_000L
-    override suspend fun seek(positionMs: Long) { queuedSteps.set(0); engine?.seekTo(positionMs) }
+    override suspend fun seek(positionMs: Long) { invalidateRecovery(); queuedSteps.set(0); engine?.seekTo(positionMs) }
     override suspend fun setSpeed(speed: Double) { commandAtMs = System.currentTimeMillis(); ready().setSpeed(speed) }
-    override suspend fun next() { commandAtMs = System.currentTimeMillis(); ready().skipNext() }
-    override suspend fun previous() { commandAtMs = System.currentTimeMillis(); ready().previous() }
+    override suspend fun next() { invalidateRecovery(); commandAtMs = System.currentTimeMillis(); ready().skipNext() }
+    override suspend fun previous() { invalidateRecovery(); commandAtMs = System.currentTimeMillis(); ready().previous() }
     override suspend fun setShuffle(on: Boolean) {
         commandAtMs = System.currentTimeMillis()
         ready().setOptions(shufflingContext = on)
@@ -275,6 +298,7 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
         }
     }
     override suspend fun skipTo(item: app.myspoti.api.NowPlaying, contextUri: String?, order: List<String>?, shuffle: Boolean?) {
+        invalidateRecovery()
         queuedSteps.set(0)
         val e = runCatching { ready() }.getOrElse { setAside("it did not start (${it.message})"); throw it }
         foreground()
@@ -314,6 +338,7 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
     internal val skipInFlight: Boolean get() = drainingSteps.get() || queuedSteps.get() != 0
 
     fun skipNextQueued() {
+        invalidateRecovery()
         lastNextTap.set(android.os.SystemClock.elapsedRealtime())
         queuedSteps.incrementAndGet()
         commandAtMs = System.currentTimeMillis()
@@ -321,6 +346,7 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
     }
 
     fun skipPrevQueued() {
+        invalidateRecovery()
         val cur = queuedSteps.get()
         if (cur > 0) {
             queuedSteps.decrementAndGet()
@@ -606,21 +632,35 @@ object NativeAudio : app.myspoti.spotify.AccountAudio, app.myspoti.spotify.sync.
                 // and resume the song from where it stopped; otherwise the app sat on the last
                 // song while Spotify reported "paused" (reported after 15 songs on 27/11).
                 if (ev is EngineEvent.Disconnected) {
-                    val last = lastPlay
+                    val snapshot = e.now.value
+                    val generation = recoveryGeneration.get()
+                    // Do not turn a paused (or already replaced) session into a new play.
+                    val last = lastPlay?.takeIf { snapshot?.playing == true && snapshot.uri == it.uri && lastPauseAt < it.atMs }
+                    lastPlay = null
                     dropped(e)
                     if (last != null) scope.launch {
                         kotlinx.coroutines.delay(1_000)
-                        if (engine != null || !on) return@launch
-                        runCatching {
-                            log("dealer closed mid-song: registering again and resuming ${last.uri}")
+                        if (engine != null || !ownsRecovery(generation)) return@launch
+                        try {
+                            log("recovery #$generation: registering again and resuming ${last.uri}")
                             val fresh = ready()
-                            fresh.transfer("resume")
+                            if (!ownsRecovery(generation) || engine !== fresh) return@launch
+                            // Transfer may already restore the current song and its position. Never
+                            // send a second play plus a wall-clock extrapolated seek in that case.
                             val since = fresh.clockMs()
+                            fresh.transfer("resume")
+                            if (!ownsRecovery(generation) || engine !== fresh) return@launch
+                            if (fresh.awaitLoaded(last.uri, since, 2_500L) || fresh.now.value?.uri == last.uri) return@launch
+                            if (!ownsRecovery(generation) || engine !== fresh || fresh.now.value != null) return@launch
                             val context = last.contextUri?.takeIf { it.isNotBlank() && it != last.uri }
+                            val playSince = fresh.clockMs()
                             if (context != null) fresh.play(context, last.uri) else fresh.play(last.uri)
-                            val pos = last.positionMs + (System.currentTimeMillis() - last.atMs)
-                            if (pos > 0 && fresh.awaitLoaded(last.uri, since, LOAD_WAIT_MS)) fresh.seekTo(pos)
-                        }.onFailure { log("resume after a dealer drop failed: ${it.message}") }
+                            if (fresh.awaitLoaded(last.uri, playSince, LOAD_WAIT_MS) && ownsRecovery(generation) && engine === fresh) {
+                                val now = fresh.now.value
+                                if (now?.uri == last.uri && last.positionMs > 0 && last.positionMs < now.durationMs) fresh.seekTo(last.positionMs)
+                            }
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (e: Exception) { log("recovery #$generation failed: ${e.javaClass.simpleName}") }
                     }
                 }
                 // Another device (a Web Player or the desktop app) took playback: bring the song

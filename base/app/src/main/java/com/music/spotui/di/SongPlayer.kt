@@ -2055,6 +2055,7 @@ object SongPlayer {
     @Volatile private var userActedAt = 0L
     private var waitingForNetwork: kotlinx.coroutines.Job? = null
     private fun userActed() {
+        NativeAudio.invalidateRecovery()
         waitingForNetwork?.cancel(); waitingForNetwork = null
         VolumePlayback.cancelResume()
         userActedAt = android.os.SystemClock.elapsedRealtime()
@@ -2602,6 +2603,7 @@ object SongPlayer {
 
     /** Updates app-managed audio focus, then handles the fallback call pause. Main thread. */
     private fun phoneCall(busy: Boolean) {
+        if (busy) NativeAudio.invalidateRecovery()
         val allowMusic = com.music.spotui.data.preferences.MusicDuringCallsPref.on
         val relaxFocus = shouldRelaxCallFocus(optedIn = allowMusic, busy = busy)
         if (relaxFocus != relaxCallFocus) {
@@ -4315,7 +4317,7 @@ object SongPlayer {
 
     fun getCurrentPosition(): Long {
         if (LocalPlayer.active.value && !routing) return LocalPlayer.position()
-        val base = positionMs
+        val base = positionMs.coerceAtLeast(0L).let { if (durationMs > 0L) it.coerceAtMost(durationMs) else it }
         if (!playing || isBuffering) return base
         val rate = if (isEpisode) _speed.value.coerceIn(0.5, 3.5) else 1.0
         val now = base + ((SystemClock.elapsedRealtime() - positionAt) * rate).toLong()

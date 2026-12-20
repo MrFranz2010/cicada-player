@@ -363,12 +363,20 @@ object AssistantServer {
         val shuffle = (data["shuffle"] as? JsonPrimitive)?.booleanOrNull
         val repeat = repeatMode(field("repeat"))
         if (playlist != null) return playPlaylist(playlist, query, index, shuffle, repeat)
+        val before = SongPlayer.nowPlaying.value.uri
         val result = when {
             uri != null -> playUri(uri)
             query != null -> playQuery(query, field("context"))
             else -> throw IllegalArgumentException("serve playlist, query o uri")
         }
-        applyModes(shuffle, repeat)
+        // Shuffle and repeat go to the page/engine once the new song plays: sent before the play
+        // lands they can be lost or applied to the previous song (same as playPlaylist).
+        if (shuffle != null || repeat != null) {
+            val target = ((result as? JsonObject)?.get("playing") as? JsonObject)?.get("uri")?.jsonPrimitive?.contentOrNull
+                ?: (result as? JsonObject)?.get("uri")?.jsonPrimitive?.contentOrNull
+            waitForPlay(before, target.orEmpty())
+            applyModes(shuffle, repeat)
+        }
         return result
     }
 
@@ -402,6 +410,18 @@ object AssistantServer {
     private suspend fun waitForContext(uri: String, timeoutMs: Long = 6_000) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (SongPlayer.nowPlaying.value.contextUri != uri && System.currentTimeMillis() < deadline) {
+            kotlinx.coroutines.delay(120)
+        }
+    }
+
+    /** Waits until the play lands on [target] (or on any different song than [before]). */
+    private suspend fun waitForPlay(before: String, target: String, timeoutMs: Long = 6_000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (true) {
+            val now = SongPlayer.nowPlaying.value.uri
+            if (now == target && now.isNotBlank()) break
+            if (now.isNotBlank() && now != before) break
+            if (System.currentTimeMillis() >= deadline) break
             kotlinx.coroutines.delay(120)
         }
     }
