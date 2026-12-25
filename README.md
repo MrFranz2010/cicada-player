@@ -43,6 +43,18 @@ L'APK è la build ottimizzata (R8): pesa meno e si apre più in fretta di quella
 | --- | --- |
 | ![Libreria](docs/screenshots/cicada-library.png) | ![Ricerca](docs/screenshots/cicada-search.png) |
 
+## Player web (statico)
+
+Nella cartella `web/` c'è un player musicale statico (HTML/CSS/JS), gratis, in italiano,
+senza server né account. Aprilo con un server statico, ad esempio:
+
+```sh
+cd web && python3 -m http.server 8000
+```
+
+Funzioni: libreria e playlist, mescola (coda persistente per giorno), ripeti (brano/playlist),
+ricerca, mini-player compatto, scorciatoie da tastiera (Spazio, frecce, S, R, /).
+
 ## Licenza
 
 GPL-3.0, come il progetto da cui viene. Crediti a Orpheon / Myspoti e al fork Revera.

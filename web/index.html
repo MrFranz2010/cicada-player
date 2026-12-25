@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#090A0A">
+<meta name="description" content="Cicada Web: player musicale statico, gratis, in italiano.">
+<title>Cicada Web · Player musicale</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23090A0A'/%3E%3Ctext x='16' y='22' font-size='18' text-anchor='middle' fill='%23FF4C25' font-family='sans-serif'%3EC%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">CICADA</span>
+        <span class="brand-sub">web player</span>
+      </div>
+      <div class="search-wrap">
+        <input id="search" type="search" placeholder="Cerca nella libreria o playlist…" aria-label="Cerca">
+      </div>
+      <div class="top-actions">
+        <button id="btn-load" class="btn" type="button" title="Carica file audio">Carica file</button>
+        <input id="file-input" type="file" accept="audio/*" multiple hidden>
+      </div>
+    </header>
+
+    <main class="main">
+      <aside class="sidebar">
+        <nav class="tabs" role="tablist">
+          <button class="tab active" data-tab="library" role="tab" aria-selected="true">Libreria</button>
+          <button class="tab" data-tab="playlists" role="tab" aria-selected="false">Playlist</button>
+        </nav>
+
+        <section id="panel-library" class="panel">
+          <div class="panel-head">
+            <span class="panel-title">Brani</span>
+            <span id="lib-count" class="count">0</span>
+          </div>
+          <ul id="track-list" class="track-list" aria-label="Lista brani"></ul>
+        </section>
+
+        <section id="panel-playlists" class="panel" hidden>
+          <div class="panel-head">
+            <span class="panel-title">Playlist</span>
+            <button id="btn-new-playlist" class="btn small" type="button">Nuova</button>
+          </div>
+          <div id="playlist-create" class="create-row" hidden>
+            <input id="new-playlist-name" type="text" placeholder="Nome playlist">
+            <button id="btn-create-playlist" class="btn small primary" type="button">Crea</button>
+            <button id="btn-cancel-playlist" class="btn small" type="button">Annulla</button>
+          </div>
+          <ul id="playlist-list" class="playlist-list" aria-label="Lista playlist"></ul>
+          <div id="playlist-detail" class="playlist-detail" hidden>
+            <div class="detail-head">
+              <button id="btn-back-playlists" class="btn small" type="button">← Playlist</button>
+              <h3 id="playlist-title" class="detail-title"></h3>
+              <button id="btn-add-to-playlist" class="btn small" type="button">Aggiungi brani</button>
+            <button id="btn-play-playlist" class="btn small primary" type="button">Riproduci</button>
+            <button id="btn-shuffle-playlist" class="btn small" type="button">Mescola</button>
+            </div>
+            <ul id="playlist-tracks" class="track-list" aria-label="Brani della playlist"></ul>
+          </div>
+        </section>
+      </aside>
+
+      <section class="content">
+        <div class="now-playing-card">
+          <div class="cover" id="cover">
+            <div class="cover-art" aria-hidden="true"></div>
+            <div class="cover-label" id="cover-label">CICADA</div>
+          </div>
+          <div class="np-info">
+            <div class="np-title" id="np-title">Nessun brano in riproduzione</div>
+            <div class="np-artist" id="np-artist">Carica file o scegli un brano</div>
+            <div class="np-meta" id="np-meta"></div>
+          </div>
+          <div class="np-controls">
+            <button id="btn-shuffle" class="icon-btn" type="button" title="Mescola (S)" aria-pressed="false">⤮</button>
+            <button id="btn-prev" class="icon-btn" type="button" title="Precedente (←)">⏮</button>
+            <button id="btn-play" class="play-btn" type="button" title="Riproduci/Pausa (Spazio)">▶</button>
+            <button id="btn-next" class="icon-btn" type="button" title="Successivo (→)">⏭</button>
+            <button id="btn-repeat" class="icon-btn" type="button" title="Ripeti (R)">↻</button>
+          </div>
+        </div>
+
+        <div class="seek-row">
+          <span id="time-cur" class="time">0:00</span>
+          <input id="seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Posizione">
+          <span id="time-dur" class="time">0:00</span>
+          <div class="vol-wrap">
+            <span class="vol-icon" aria-hidden="true">🔊</span>
+            <input id="volume" type="range" min="0" max="1" step="0.01" value="0.8" aria-label="Volume">
+          </div>
+        </div>
+
+        <div class="shortcuts">
+          <span><kbd>Spazio</kbd> riproduci/pausa</span>
+          <span><kbd>←</kbd>/<kbd>→</kbd> brano prec/succ</span>
+          <span><kbd>↑</kbd>/<kbd>↓</kbd> volume</span>
+          <span><kbd>S</kbd> mescola</span>
+          <span><kbd>R</kbd> ripeti</span>
+          <span><kbd>/</kbd> cerca</span>
+        </div>
+      </section>
+    </main>
+
+    <footer class="mini-player" id="mini-player" aria-label="Mini player compatto">
+      <div class="mini-info">
+        <div class="mini-cover" aria-hidden="true"></div>
+        <div class="mini-text">
+          <div class="mini-title" id="mini-title">Nessun brano</div>
+          <div class="mini-artist" id="mini-artist">—</div>
+        </div>
+      </div>
+      <div class="mini-controls">
+        <button id="mini-prev" class="mini-btn" type="button" title="Precedente">⏮</button>
+        <button id="mini-play" class="mini-play" type="button" title="Riproduci/Pausa">▶</button>
+        <button id="mini-next" class="mini-btn" type="button" title="Successivo">⏭</button>
+      </div>
+      <div class="mini-seek">
+        <input id="mini-seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Posizione mini">
+      </div>
+      <div class="mini-side">
+        <button id="mini-shuffle" class="mini-btn" type="button" title="Mescola">⤮</button>
+        <button id="mini-repeat" class="mini-btn" type="button" title="Ripeti">↻</button>
+      </div>
+    </footer>
+  </div>
+
+  <audio id="audio" preload="metadata"></audio>
+
+  <!-- Modal: aggiungi brani a playlist -->
+  <div id="modal-add" class="modal" hidden>
+    <div class="modal-card">
+      <header class="modal-head">
+        <h3>Aggiungi brani alla playlist</h3>
+        <button id="modal-close" class="btn small" type="button">Chiudi</button>
+      </header>
+      <ul id="modal-track-list" class="track-list"></ul>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
