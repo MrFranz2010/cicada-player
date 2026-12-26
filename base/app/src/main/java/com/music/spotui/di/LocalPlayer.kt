@@ -1796,7 +1796,7 @@ object LocalPlayer {
         val cur = p.currentMediaItemIndex.coerceIn(0, tracks.lastIndex)
         if (on) {
             unshuffled = tracks.filterNot(isQueued)
-            arrange(LocalQueueOrder.shuffled(tracks.toList(), cur, isQueued) { it.shuffled() })
+            arrange(LocalQueueOrder.shuffledWhole(tracks.toList(), cur, isQueued) { it.shuffled() })
         } else {
             val before = unshuffled.orEmpty()
             unshuffled = null

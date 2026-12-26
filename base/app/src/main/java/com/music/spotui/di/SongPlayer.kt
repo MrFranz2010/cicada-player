@@ -541,18 +541,14 @@ object SongPlayer {
         // The list the session played in, to play it again at the next launch: the page's restored
         // session can come back with another queue (songs added, songs missing). A session saved
         // before the list was kept beside the queue has none: it keeps the old behaviour once.
-        // A session saved with shuffle on gets a new random order: the same shuffled queue every
-        // day was yesterday's order coming back.
+        // Same day: keep the saved shuffled queue (web player behaviour). New day: start fresh.
         restoredContextUri = contextUri
+        val savedDay = p.getString("day", "").orEmpty()
+        val today = java.time.LocalDate.now().toString()
+        val sameDay = savedDay == today
         val savedRaw = com.music.spotui.data.preferences.LastSession.decodeOrder(p.getString("order", null))
-        val reshuffle = p.getBoolean("shuffled", false) && savedRaw.size > 1 && uri in savedRaw
-        val savedOrder = if (reshuffle) listOf(uri) + savedRaw.filter { it != uri }.shuffled() else savedRaw
-        val rest = com.music.spotui.data.preferences.LastSession.decodeQueue(p.getString("queue", null)).let { q ->
-            if (!reshuffle) q else {
-                val rank = savedOrder.withIndex().associate { it.value to it.index }
-                q.sortedBy { rank[queueUriOf(it)] ?: Int.MAX_VALUE }
-            }
-        }
+        val savedOrder = if (sameDay) savedRaw else emptyList()
+        val rest = if (sameDay) com.music.spotui.data.preferences.LastSession.decodeQueue(p.getString("queue", null)) else emptyList()
         if (rest.isNotEmpty()) {
             restoredQueuePending = true
             _queue.value = EngineQueue(
@@ -598,6 +594,7 @@ object SongPlayer {
             .putLong("duration", durationMs).putLong("position", getCurrentPosition())
             .putBoolean("liked", liked)
             .putBoolean("shuffled", boundState?.shuffle?.value == true)
+            .putString("day", java.time.LocalDate.now().toString())
         // The list the session plays in, to play it again in that order at the next launch.
         if (!fullOrder.isNullOrEmpty() || fallbackOrder.isNotEmpty())
             edit.putString("order", com.music.spotui.data.preferences.LastSession.encodeOrder(fullOrder ?: fallbackOrder))
