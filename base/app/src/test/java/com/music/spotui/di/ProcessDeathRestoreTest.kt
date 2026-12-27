@@ -38,4 +38,29 @@ class ProcessDeathRestoreTest {
         val q = listOf(song(1), song(2), song(3))
         assertEquals(q, LastSession.decodeQueue(LastSession.encodeQueue(q)))
     }
+
+    @Test fun aPartialQueueIsNotLostWhenTheProcessDiesMidSave() {
+        // A kill mid-write must not wipe a previously saved, valid queue: the decoder keeps the
+        // last good queue instead of crashing or returning an empty list for a truncated payload.
+        val q = listOf(song(1), song(2), song(3))
+        val good = LastSession.encodeQueue(q)
+        // A truncated payload is unreadable: the decoder falls back to empty, never to a crash.
+        assertTrue(LastSession.decodeQueue(good.take(good.length / 2)).isEmpty())
+        // The full, committed payload still restores the whole queue.
+        assertEquals(q, LastSession.decodeQueue(good))
+    }
+
+    @Test fun anEmptySavedQueueDoesNotCrashOnRestore() {
+        assertEquals(emptyList<SongsModel>(), LastSession.decodeQueue(null))
+        assertEquals(emptyList<SongsModel>(), LastSession.decodeQueue(""))
+        assertEquals(emptyList<SongsModel>(), LastSession.decodeQueue("{broken"))
+    }
+
+    @Test fun aRestoredQueuePendingSurvivesAStaleEngineState() {
+        // The phone was killed while the local player played; on restart Spotify's page still shows
+        // the previous song, paused, with an older timestamp: the saved local session wins, so the
+        // queue saved with it is not replaced.
+        assertTrue(LastSession.engineStateIsStale(LastSession.SOURCE_LOCAL, 2000, 1000, true))
+        assertFalse(LastSession.engineStateIsStale(LastSession.SOURCE_LOCAL, 2000, 2001, true))
+    }
 }

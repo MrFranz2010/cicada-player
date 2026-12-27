@@ -22,6 +22,7 @@
     searchQuery: '',
     selectedPlaylist: null,
     volume: 0.8,
+    position: 0,
   };
 
   // ---------- Helpers ----------
@@ -89,6 +90,7 @@
       shuffle: state.shuffle,
       repeat: state.repeat,
       volume: state.volume,
+      position: audio.currentTime || 0,
       selectedPlaylist: state.selectedPlaylist,
     };
     try{ localStorage.setItem(storeKey, JSON.stringify(sess)); }catch(e){}
@@ -105,6 +107,7 @@
       if(typeof sess.shuffle === 'boolean') state.shuffle = sess.shuffle;
       if(['off','all','one'].includes(sess.repeat)) state.repeat = sess.repeat;
       if(typeof sess.volume === 'number') state.volume = sess.volume;
+      if(typeof sess.position === 'number') state.position = sess.position;
       if(sess.selectedPlaylist) state.selectedPlaylist = sess.selectedPlaylist;
     }catch(e){}
   }
@@ -552,7 +555,7 @@
   if(state.currentIndex>=0 && state.currentIndex<state.queue.length){
     const id = state.queue[state.currentIndex];
     const t = findTrack(id);
-    if(t){ audio.src = t.src; audio.load(); }
+    if(t){ audio.src = t.src; audio.load(); if(state.position>0) audio.currentTime = state.position; }
   }
 
   renderLibrary();

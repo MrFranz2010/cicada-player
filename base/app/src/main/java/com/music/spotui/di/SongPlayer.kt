@@ -556,6 +556,7 @@ object SongPlayer {
                 nextUp = rest.drop(1).map { QueueItem(it, if (uri.startsWith("ytmusic:")) it.url.removePrefix("catalog:") else SPOTIFY_TRACK_PREFIX + it.spotifyTrackId, "", "") },
             )
         }
+        Log.d(TAG, "restoreLastTrack: uri=$uri source=$savedSource sameDay=$sameDay savedQueue=${rest.size} savedOrder=${savedOrder.size} restoredQueuePending=$restoredQueuePending")
         val at = if (savedSource == com.music.spotui.data.preferences.LastSession.SOURCE_SPOTIFY) savedOrder.indexOf(uri) else -1
         if (at >= 0 && savedOrder.size > 1 && contextUri.isNotBlank() && uri.startsWith(SPOTIFY_TRACK_PREFIX)) {
             val queued = com.music.spotui.data.preferences.LastSession.decodeOrder(p.getString("queuedOrder", null))
@@ -577,6 +578,7 @@ object SongPlayer {
         val queueKey = if (queue.isNullOrEmpty()) "" else com.music.spotui.data.preferences.LastSession.encodeQueue(queue)
         val key = "$uri|$playing|$liked|$source|$contextUri|$queueKey"
         if (uri.isBlank() || key == savedLast) return
+        Log.d(TAG, "saveLastTrack: uri=$uri source=$source queue=${queue?.size ?: 0} savedLast=${savedLast != key}")
         // The restored saved session (paused) is already stored as it has to come back.
         if (restoredOrderActive()) return
         savedLast = key
@@ -628,6 +630,9 @@ object SongPlayer {
             if (uri.isBlank() || uri != now) return
             // Persist at once: a killed process must resume from the last saved position.
             p.edit().putLong("position", getCurrentPosition()).commit()
+            // Keep the Spotify queue fresh too: a reorder without a track change still survives a kill.
+            if (!LocalPlayer.active.value) saveSpotifyQueue()
+            Log.d(TAG, "savePosition: uri=$uri pos=${getCurrentPosition()}")
         }
     }
     init { main.postDelayed(savePosition, POSITION_SAVE_MS) }
@@ -858,7 +863,10 @@ object SongPlayer {
             if (restoredOrderActive()) {
                 val at = restoredOrder.indexOf(s.item?.uri.orEmpty())
                 if (at >= 0) restoredAt = at else releaseRestoredOrder()
-            } else restoredQueuePending = false
+            } else if (restoredQueuePending && s.item?.uri != _nowPlaying.value.uri) {
+                // The track changed: Spotify takes over the queue from now on.
+                restoredQueuePending = false
+            }
         }
         if (resumeWhenReady) {
             resumeWhenReady = false
@@ -1190,6 +1198,8 @@ object SongPlayer {
             queued = items(q.queued),
             nextUp = items(q.nextUp),
         )
+        // Spotify reported a real queue: the saved one is no longer the only source of truth.
+        restoredQueuePending = false
         saveSpotifyQueue()
     }
 
@@ -1222,6 +1232,7 @@ object SongPlayer {
         }
         // Persist at once so a process killed right after a queue change keeps it.
         edit.commit()
+        Log.d(TAG, "saveSpotifyQueue: uri=$uri queue=${queue.size}")
     }
 
     /**
