@@ -3066,7 +3066,7 @@ object SongPlayer {
         if (YtmWebPlayback.active) { boundState?.shuffle?.value = on; YtmWebPlayback.setShuffle(on); pushNotification(null, false); return }
         Haptics.toggle(on)
         // Neither of these has a page state to bring the news to the media session.
-        if (LocalPlayer.active.value) LocalPlayer.setShuffle(on)
+        if (LocalPlayer.active.value) { boundState?.shuffle?.value = on; LocalPlayer.setShuffle(on) }
         else if (!AppShuffle.toggle(on)) { setPageShuffle(on); return }
         pushNotification(null, boundState?.likeState?.value ?: false)
     }
