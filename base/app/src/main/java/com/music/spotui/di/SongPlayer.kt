@@ -572,7 +572,10 @@ object SongPlayer {
         song: SongsModel, uri: String, liked: Boolean, contextUri: String, contextName: String,
         source: String = com.music.spotui.data.preferences.LastSession.SOURCE_SPOTIFY, queue: List<SongsModel>? = null,
     ) {
-        val key = "$uri|$playing|$liked|$source|$contextUri"
+        // The queue is part of the session: a reorder or an added song with the same track, play state,
+        // liked state, source and context must still be saved, or a process death loses it.
+        val queueKey = if (queue.isNullOrEmpty()) "" else com.music.spotui.data.preferences.LastSession.encodeQueue(queue)
+        val key = "$uri|$playing|$liked|$source|$contextUri|$queueKey"
         if (uri.isBlank() || key == savedLast) return
         // The restored saved session (paused) is already stored as it has to come back.
         if (restoredOrderActive()) return
@@ -600,7 +603,8 @@ object SongPlayer {
             edit.putString("order", com.music.spotui.data.preferences.LastSession.encodeOrder(fullOrder ?: fallbackOrder))
         else if (!sameStored || p.getString("contextUri", "") != contextUri) edit.remove("order")
         if (!sameStored) edit.remove("queuedOrder")
-        edit.apply()
+        // Persist at once so a process killed right after a track or queue change keeps it.
+        edit.commit()
     }
 
     private fun queueUriOf(s: SongsModel): String =
@@ -622,7 +626,8 @@ object SongPlayer {
             val uri = p.getString("uri", "").orEmpty()
             val now = if (LocalPlayer.active.value) localSpotifyUri(LocalPlayer.current()) else _nowPlaying.value.uri
             if (uri.isBlank() || uri != now) return
-            p.edit().putLong("position", getCurrentPosition()).apply()
+            // Persist at once: a killed process must resume from the last saved position.
+            p.edit().putLong("position", getCurrentPosition()).commit()
         }
     }
     init { main.postDelayed(savePosition, POSITION_SAVE_MS) }
@@ -1215,7 +1220,8 @@ object SongPlayer {
             val order = (full ?: queue.map(::queueUriOf)).filter { it.isNotBlank() }
             if (order.isNotEmpty()) edit.putString("order", com.music.spotui.data.preferences.LastSession.encodeOrder(order))
         }
-        edit.apply()
+        // Persist at once so a process killed right after a queue change keeps it.
+        edit.commit()
     }
 
     /**
