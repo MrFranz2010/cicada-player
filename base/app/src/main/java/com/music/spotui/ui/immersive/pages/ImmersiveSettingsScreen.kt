@@ -1044,6 +1044,12 @@ private fun DataPage(back: () -> Unit) {
                     chevron = true, onClick = { app.myspoti.power.BatteryExemption.openAppSettings(ctx) },
                 )
             }
+            if (app.myspoti.power.BatteryExemption.isXiaomi()) row {
+                ImmersiveGroupRow(
+                    stringResource(R.string.background_playback_autostart_open), detail = stringResource(R.string.background_playback_hyperos),
+                    chevron = true, onClick = { app.myspoti.power.BatteryExemption.openAutoStartSettings(ctx) },
+                )
+            }
         }
     }
 }

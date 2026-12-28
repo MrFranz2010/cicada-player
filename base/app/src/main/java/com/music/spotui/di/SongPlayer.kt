@@ -543,12 +543,11 @@ object SongPlayer {
         // before the list was kept beside the queue has none: it keeps the old behaviour once.
         // Same day: keep the saved shuffled queue (web player behaviour). New day: start fresh.
         restoredContextUri = contextUri
-        val savedDay = p.getString("day", "").orEmpty()
-        val today = java.time.LocalDate.now().toString()
-        val sameDay = savedDay == today
+        // The saved queue is restored even across days: a process killed on another day keeps its queue.
+        val sameDay = true
         val savedRaw = com.music.spotui.data.preferences.LastSession.decodeOrder(p.getString("order", null))
-        val savedOrder = if (sameDay) savedRaw else emptyList()
-        val rest = if (sameDay) com.music.spotui.data.preferences.LastSession.decodeQueue(p.getString("queue", null)) else emptyList()
+        val savedOrder = savedRaw
+        val rest = com.music.spotui.data.preferences.LastSession.decodeQueue(p.getString("queue", null))
         if (rest.isNotEmpty()) {
             restoredQueuePending = true
             _queue.value = EngineQueue(
@@ -632,9 +631,10 @@ object SongPlayer {
         val p = lastTrackPrefs()
         val uri = p.getString("uri", "").orEmpty()
         val now = if (LocalPlayer.active.value) localSpotifyUri(LocalPlayer.current()) else _nowPlaying.value.uri
-        if (uri.isBlank() || uri != now) return
-        // Persist at once: a killed process must resume from the last saved position.
-        p.edit().putLong("position", getCurrentPosition()).commit()
+        // Save the position only when the playing track matches the saved one.
+        if (uri.isNotBlank() && uri == now) {
+            p.edit().putLong("position", getCurrentPosition()).commit()
+        }
         // Keep the Spotify queue fresh too: a reorder without a track change still survives a kill.
         if (!LocalPlayer.active.value) saveSpotifyQueue()
         Log.d(TAG, "savePositionNow: uri=$uri pos=${getCurrentPosition()}")
@@ -642,6 +642,15 @@ object SongPlayer {
     /** Flushes the session to disk synchronously; call from lifecycle callbacks (onStop/onPause). */
     fun flushSession() {
         runCatching { savePositionNow() }
+        // The queue restored after a kill is already on screen: write it to disk at once so it is
+        // not lost, and never replace it with an empty page response.
+        runCatching {
+            if (restoredQueuePending) {
+                val q = _queue.value
+                val songs = (listOfNotNull(q.current) + (q.queued + q.nextUp).map { it.song })
+                if (songs.isNotEmpty()) lastTrackPrefs().edit().putString("queue", com.music.spotui.data.preferences.LastSession.encodeQueue(songs)).commit()
+            }
+        }
         // Repeat is the user's choice and must survive a kill too.
         runCatching { lastTrackPrefs().edit().putInt("repeat", _repeatMode.value.coerceIn(0, 3)).commit() }
         Log.d(TAG, "flushSession: done")
@@ -1196,6 +1205,10 @@ object SongPlayer {
             releaseRestoredOrder()
         }
         if (restoredQueuePending && q != null && q.current == null && q.queued.isEmpty() && q.nextUp.isEmpty()) return
+        // A page response that only has the current song must not wipe a restored queue that still
+        // has songs after it: it is incomplete, not a real queue.
+        if (restoredQueuePending && q != null && (_queue.value.queued.isNotEmpty() || _queue.value.nextUp.isNotEmpty()) &&
+            q.queued.isEmpty() && q.nextUp.isEmpty()) return
         // While a downloaded or local file plays, the queue shown is the local player's.
         if (q == null || LocalPlayer.active.value) return
         // A move is under way: its steps are not shown, the order dropped stays (see [queueMove]).

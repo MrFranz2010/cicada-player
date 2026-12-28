@@ -1,6 +1,7 @@
 package app.myspoti.power
 
 import android.annotation.SuppressLint
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -31,6 +32,22 @@ object BatteryExemption {
 
     /** Samsung adds its own sleeping lists on top of Android's: the exemption alone does not always keep the music going. */
     fun isSamsung(): Boolean = Build.MANUFACTURER.equals("samsung", ignoreCase = true)
+
+    /** Xiaomi/HyperOS adds its own autostart and battery lists: the Android exemption alone is not enough. */
+    fun isXiaomi(): Boolean =
+        Build.MANUFACTURER.equals("xiaomi", ignoreCase = true) ||
+            Build.BRAND.equals("xiaomi", ignoreCase = true) ||
+            Build.MANUFACTURER.equals("redmi", ignoreCase = true) ||
+            Build.BRAND.equals("redmi", ignoreCase = true)
+
+    /** Opens the MIUI/HyperOS autostart management page directly, with a fallback to app settings. */
+    fun openAutoStartSettings(context: Context) {
+        val component = ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")
+        val direct = Intent().setComponent(component)
+        runCatching { context.startActivity(direct) }.onFailure {
+            runCatching { openAppSettings(context) }
+        }
+    }
 
     /** The app's own system settings page (its battery entry is one tap away); nothing else is opened. */
     fun openAppSettings(context: Context) {

@@ -312,6 +312,13 @@ fun SettingsScreen(navController: NavController) {
                 Text(stringResource(R.string.background_playback_open), color = AppText, fontSize = 16.sp)
                 Text(stringResource(R.string.background_playback_samsung), color = AppMuted, fontSize = 12.sp)
             }
+            if (app.myspoti.power.BatteryExemption.isXiaomi()) Column(
+                Modifier.fillMaxWidth().clickable { app.myspoti.power.BatteryExemption.openAutoStartSettings(ctx) }
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+            ) {
+                Text(stringResource(R.string.background_playback_autostart_open), color = AppText, fontSize = 16.sp)
+                Text(stringResource(R.string.background_playback_hyperos), color = AppMuted, fontSize = 12.sp)
+            }
             }
             if (tab == TAB_LIBRARY) {
             // What the library shows and what it tells about.
