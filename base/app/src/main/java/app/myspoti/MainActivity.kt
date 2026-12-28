@@ -398,6 +398,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        // Flush the playback session (queue + position) to disk before the process can be killed.
+        com.music.spotui.di.SongPlayer.flushSession()
         // The sign-in is only in memory until the WebView saves it: leaving the app (and being swiped away) must not lose it.
         MyspotiRuntime.host.flushCookies()
         app.myspoti.host.android.MainThreadWatch.stop()
@@ -406,6 +408,12 @@ class MainActivity : AppCompatActivity() {
             com.music.spotui.video.MusicVideoController.onBackground()
             com.music.spotui.ui.components.CanvasPlayer.onBackground()
         }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // The process can be killed while paused: flush the session to disk now.
+        com.music.spotui.di.SongPlayer.flushSession()
     }
 
     override fun onDestroy() {

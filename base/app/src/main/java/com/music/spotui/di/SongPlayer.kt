@@ -624,16 +624,27 @@ object SongPlayer {
             val on = playing || LocalPlayer.isPlaying()
             main.postDelayed(this, if (on) POSITION_SAVE_MS else POSITION_IDLE_MS)
             if (!on) return
-            val p = lastTrackPrefs()
-            val uri = p.getString("uri", "").orEmpty()
-            val now = if (LocalPlayer.active.value) localSpotifyUri(LocalPlayer.current()) else _nowPlaying.value.uri
-            if (uri.isBlank() || uri != now) return
-            // Persist at once: a killed process must resume from the last saved position.
-            p.edit().putLong("position", getCurrentPosition()).commit()
-            // Keep the Spotify queue fresh too: a reorder without a track change still survives a kill.
-            if (!LocalPlayer.active.value) saveSpotifyQueue()
-            Log.d(TAG, "savePosition: uri=$uri pos=${getCurrentPosition()}")
+            savePositionNow()
         }
+    }
+    /** Saves the current position and queue to disk now (synchronous), so a killed process keeps them. */
+    private fun savePositionNow() {
+        val p = lastTrackPrefs()
+        val uri = p.getString("uri", "").orEmpty()
+        val now = if (LocalPlayer.active.value) localSpotifyUri(LocalPlayer.current()) else _nowPlaying.value.uri
+        if (uri.isBlank() || uri != now) return
+        // Persist at once: a killed process must resume from the last saved position.
+        p.edit().putLong("position", getCurrentPosition()).commit()
+        // Keep the Spotify queue fresh too: a reorder without a track change still survives a kill.
+        if (!LocalPlayer.active.value) saveSpotifyQueue()
+        Log.d(TAG, "savePositionNow: uri=$uri pos=${getCurrentPosition()}")
+    }
+    /** Flushes the session to disk synchronously; call from lifecycle callbacks (onStop/onPause). */
+    fun flushSession() {
+        runCatching { savePositionNow() }
+        // Repeat is the user's choice and must survive a kill too.
+        runCatching { lastTrackPrefs().edit().putInt("repeat", _repeatMode.value.coerceIn(0, 3)).commit() }
+        Log.d(TAG, "flushSession: done")
     }
     init { main.postDelayed(savePosition, POSITION_SAVE_MS) }
 
@@ -3113,13 +3124,13 @@ object SongPlayer {
 
     fun setRepeatMode(mode: Int) {
         if (YtmWebPlayback.active) { _repeatMode.value = mode; boundState?.repeat?.value = mode != 0; YtmWebPlayback.setRepeat(mode); pushNotification(null, false); return }
-        if (LocalPlayer.active.value) { _repeatMode.value = mode; boundState?.repeat?.value = mode != 0; LocalPlayer.setRepeatMode(mode); lastTrackPrefs().edit().putInt("repeat", mode.coerceIn(0, 3)).apply(); return }
+        if (LocalPlayer.active.value) { _repeatMode.value = mode; boundState?.repeat?.value = mode != 0; LocalPlayer.setRepeatMode(mode); lastTrackPrefs().edit().putInt("repeat", mode.coerceIn(0, 3)).commit(); return }
         Haptics.toggle(mode != 0)
         _repeatMode.value = mode
         repeatWanted = LocalRepeat.pageMode(mode)
         repeatWantedUntil = SystemClock.elapsedRealtime() + SHUFFLE_HOLD_MS
         boundState?.repeat?.value = mode != 0
-        lastTrackPrefs().edit().putInt("repeat", mode.coerceIn(0, 3)).apply()
+        lastTrackPrefs().edit().putInt("repeat", mode.coerceIn(0, 3)).commit()
         command { api.player.setRepeat(Repeat.entries[LocalRepeat.pageMode(mode)]) }
     }
 

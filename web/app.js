@@ -7,6 +7,7 @@
 
   const audio = $('#audio');
   const storeKey = 'cicada_web_session_v1';
+  let restorePending = false;
   const libKey = 'cicada_web_library_v1';
   const plKey = 'cicada_web_playlists_v1';
 
@@ -375,10 +376,14 @@
     $('#time-dur').textContent = fmtTime(audio.duration);
     const t = state.currentIndex>=0 ? findTrack(state.queue[state.currentIndex]) : null;
     if(t){ t.duration = audio.duration; saveLibrary(); }
+    if(restorePending && state.position>0 && isFinite(audio.duration) && audio.duration>0){
+      audio.currentTime = Math.min(state.position, audio.duration);
+      restorePending = false;
+    }
   });
   audio.addEventListener('ended', ()=>{ nextTrack(); });
   audio.addEventListener('play', ()=>{ updateUI(); });
-  audio.addEventListener('pause', ()=>{ updateUI(); });
+  audio.addEventListener('pause', ()=>{ updateUI(); saveSession(); });
 
   $('#seek').addEventListener('input', (e)=>{
     if(audio.duration){ audio.currentTime = (e.target.value/1000)*audio.duration; }
@@ -555,7 +560,7 @@
   if(state.currentIndex>=0 && state.currentIndex<state.queue.length){
     const id = state.queue[state.currentIndex];
     const t = findTrack(id);
-    if(t){ audio.src = t.src; audio.load(); if(state.position>0) audio.currentTime = state.position; }
+    if(t){ restorePending = state.position>0; audio.src = t.src; audio.load(); if(state.position>0) audio.currentTime = state.position; }
   }
 
   renderLibrary();
@@ -565,5 +570,7 @@
   // persist periodically
   setInterval(saveSession, 5000);
   window.addEventListener('beforeunload', saveSession);
+  window.addEventListener('pagehide', saveSession);
+  document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='hidden') saveSession(); });
 
 })();
